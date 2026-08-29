@@ -26,6 +26,11 @@
       nixosModules.default = self.nixosModules.nixhost;
       systemManagerModules.nixhost = ./modules/nixhost.nix;
       systemManagerModules.default = self.systemManagerModules.nixhost;
+      # The module is pure typed data and assertions, so user-session
+      # translators may compose the same host/environment facts without a
+      # backend adapter or any runtime effect.
+      homeManagerModules.nixhost = ./modules/nixhost.nix;
+      homeManagerModules.default = self.homeManagerModules.nixhost;
       darwinModules.nixhost = ./modules/nixhost.nix;
       darwinModules.default = self.darwinModules.nixhost;
 
