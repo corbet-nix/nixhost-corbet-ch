@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # CONTRAST fixture only -- see ../README.md. The SAME three facts gen-plain-hosts.nix produces
 # as plain data, here sourced from a genuinely evaluated `lib.nixosSystem` per host instead: the
 # full stock nixpkgs module list (~400 modules covering boot, systemd, users, networking, ...)

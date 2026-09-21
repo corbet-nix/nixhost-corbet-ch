@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The tiny option surface the contrast fixture (gen-nixos-hosts.nix) declares on top of
 # nixpkgs's own default nixosSystem module list, so its evaluated config carries the SAME three
 # facts gen-plain-hosts.nix produces as plain data (ram total, one LAN address, one disk by-id) --

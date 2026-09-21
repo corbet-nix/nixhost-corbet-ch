@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Synthesizes facts for N hosts as PLAIN DATA -- an ordinary attrset built by
 # `builtins.listToAttrs`, no `lib.evalModules`, no options, no fixpoint. This is the shape
 # `lib.assertHosts` (`../../../lib/hosts.nix`) requires: a fact tree that evaluates with no module

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A tenant that is NOT a substrate: processes on the metal.
 #
 # `kind = "native"` exists for exactly this -- a desktop session, a compositor, a build daemon,

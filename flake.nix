@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 {
   description = "nixhost -- the namespace root: one host addressed as a path (name.cpu.cores, name.storage.disks.solid0), the environments standing on it declared as PROJECTIONS of its own hardware, and the arithmetic nothing else in this family does today -- does an environment's claimed RAM/CPU/GPU exceed what the host actually has. Pure data -- no systemd units, no packages, nothing that runs.";
 

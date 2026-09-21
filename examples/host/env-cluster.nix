@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # The cluster node, declaring itself -- see env-desktop.nix for why each tenant gets its own file.
 #
 # In a real configuration this file is the one a Kubernetes-side module would own: whatever repo

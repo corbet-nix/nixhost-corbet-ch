@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # lib/facts.nix -- `lib.probeFact`
 #
 # THE DEFECT CLASS, named precisely: a defensive cross-namespace read of the shape

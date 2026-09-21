@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/facts.nix
 #
 # `lib/facts.nix` proven in both directions, at the FUNCTION level -- no NixOS eval, no VM, because

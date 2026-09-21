@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/default.nix
 #
 # EVAL-TIME tests only -- no VM, no build -- the same posture as the sibling nixluks/nixvault

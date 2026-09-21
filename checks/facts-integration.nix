@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/facts-integration.nix
 #
 # `checks/facts.nix` proves `lib.probeFact` at the function level, against plain attrsets standing

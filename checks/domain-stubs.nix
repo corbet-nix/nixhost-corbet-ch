@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/domain-stubs.nix
 #
 # THE OPTION SURFACES nixhost MIRRORS, declared here and nowhere else in this repo.

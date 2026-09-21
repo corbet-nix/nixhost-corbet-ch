@@ -35,11 +35,11 @@ repository that owns the fact:
 
 | `nixhost.resources.…` | mirrors | owner |
 |---|---|---|
-| `cpu.{arch,microarch,cores,threads,coreTypes,scheduler}` | `config.nixcpu.*` | [nixcpu](https://github.com/julian-corbet/nixcpu-corbet-ch) |
-| `ram.totalMiB` | `config.nixram.hardware.totalMiB` | [nixram](https://github.com/julian-corbet/nixram-corbet-ch) |
-| `gpu` | `config.nixgpu.stableDevicePaths.devices` | [nixgpu](https://github.com/julian-corbet/nixgpu-corbet-ch) |
-| `net` | `config.nixnet.interfaces` | [nixnet](https://github.com/julian-corbet/nixnet-corbet-ch) |
-| `storage.disks` | `config.nixstorage.disks` | [nixstorage](https://github.com/julian-corbet/nixstorage-corbet-ch) |
+| `cpu.{arch,microarch,cores,threads,coreTypes,scheduler}` | `config.nixcpu.*` | [nixcpu](https://github.com/corbet-nix/nixcpu-corbet-ch) |
+| `ram.totalMiB` | `config.nixram.hardware.totalMiB` | [nixram](https://github.com/corbet-nix/nixram-corbet-ch) |
+| `gpu` | `config.nixgpu.stableDevicePaths.devices` | [nixgpu](https://github.com/corbet-nix/nixgpu-corbet-ch) |
+| `net` | `config.nixnet.interfaces` | [nixnet](https://github.com/corbet-nix/nixnet-corbet-ch) |
+| `storage.disks` | `config.nixstorage.disks` | [nixstorage](https://github.com/corbet-nix/nixstorage-corbet-ch) |
 
 The read is `config.<domain>.<path> or <empty>` — **never a flake input on the domain**. That's
 load-bearing in both directions: a domain repo has to stay usable by someone who has never heard of
@@ -226,10 +226,10 @@ a host with environments that claim nothing and no domain modules at all (must b
 
 - **Any hardware fact.** Not one of them: every level-1 resource is a read-only mirror of the
   domain that owns it (see the table above), and nixhost adds no flake input on any of those repos
-  to get one. A GPU exists here as whatever [nixgpu](https://github.com/julian-corbet/nixgpu-corbet-ch)'s
+  to get one. A GPU exists here as whatever [nixgpu](https://github.com/corbet-nix/nixgpu-corbet-ch)'s
   own inventory says it is — mirrored *opaquely*, because the shape of a device is nixgpu's to
   define and revise, and this module reads nothing inside an entry but its name. A disk exists here
-  as [nixstorage](https://github.com/julian-corbet/nixstorage-corbet-ch)'s own table, same idiom,
+  as [nixstorage](https://github.com/corbet-nix/nixstorage-corbet-ch)'s own table, same idiom,
   same reason.
 - **How any domain works.** nixgpu decides the scheduling mechanism that actually shares a card;
   nixstorage decides a disk's filesystem shape; nixram decides what a memory level implies for
@@ -341,7 +341,7 @@ and `config.assertions` — primitives every module system built on `lib.evalMod
 and never `pkgs`, `systemd`, or any NixOS-only integration. A Mac under nix-darwin has just as
 real a CPU arch, RAM total, and set of environments standing on it as a bare-metal NixOS server
 does, and none of that is a NixOS-specific concept — the same reasoning
-[nixiam](https://github.com/julian-corbet/nixiam-corbet-ch)'s own `modules/posix.nix` already
+[nixiam](https://github.com/corbet-nix/nixiam-corbet-ch)'s own `modules/posix.nix` already
 established for a cross-host identity table. See `checks/default.nix`'s backend-parity tests for
 the CI proof covering NixOS and system-manager; the `nix-darwin` alias itself is offered on the
 strength of the same reasoning but is not yet backed by a check — see
@@ -351,13 +351,13 @@ strength of the same reasoning but is not yet backed by a check — see
 
 ```nix
 {
-  inputs.nixhost.url = "github:julian-corbet/nixhost-corbet-ch";
+  inputs.nixhost.url = "github:corbet-nix/nixhost-corbet-ch";
 
   # nixhost itself depends on none of these -- they are the owners of the facts it mirrors, and a
   # host brings in whichever of them it actually has facts for.
-  inputs.nixcpu.url = "github:julian-corbet/nixcpu-corbet-ch";
-  inputs.nixram.url = "github:julian-corbet/nixram-corbet-ch";
-  inputs.nixgpu.url = "github:julian-corbet/nixgpu-corbet-ch";
+  inputs.nixcpu.url = "github:corbet-nix/nixcpu-corbet-ch";
+  inputs.nixram.url = "github:corbet-nix/nixram-corbet-ch";
+  inputs.nixgpu.url = "github:corbet-nix/nixgpu-corbet-ch";
 
   outputs = { self, nixpkgs, nixhost, nixcpu, nixram, nixgpu, ... }: {
     nixosConfigurations.example-host = nixpkgs.lib.nixosSystem {
@@ -428,3 +428,7 @@ two real hosts, and behavior at a host running more than a couple of environment
 | `examples/host/configuration.nix` | A complete, self-contained, entirely fictional host — the shape `checks/`'s `example/modules-evaluate` test proves evaluates cleanly on its own. |
 | `checks/` | Eval-time tests: every assertion proven in both directions, plus NixOS/system-manager backend parity. `checks/domain-stubs.nix` supplies the mirrored domains' option SHAPE, so the mirrors can be tested without this repo taking a flake input on five other repos. `checks/facts.nix`/`checks/facts-integration.nix` prove `lib.probeFact` itself; the `fact-wiring/*` group in `checks/default.nix` proves it composed through this module's own real mirrors. |
 | `experiments/`, `studies/` | Open questions this repo's own reasoning hasn't yet measured, and the (currently empty) record of the ones that have been. |
+
+## Licence
+
+Outbound licence is `MIT OR Apache-2.0`. See `LICENSE-MIT` and `LICENSE-APACHE`; every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Eval-cost harness for the nixhost design spec's own hard rule: "the namespace is DATA, never
 # evaluated config" (../../nixhost-spec.md). Measures, with a real timer and NIX_SHOW_STATS
 # eval-engine counters (not just wall time -- see README.md for why wall time alone would

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # One tenant, declaring itself.
 #
 # This file contributes a single node to `nixhost.environments` and knows nothing else about the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A generic single-GPU host, used by the `example/modules-evaluate` check.
 #
 # This is not a real machine -- see the repo README for why a public schema ships with an

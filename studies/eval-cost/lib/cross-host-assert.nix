@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # A genuine cross-host assertion over the plain-data tree: no two hosts share a LAN address; no
 # two hosts share a disk by-id. This is the "arithmetic nothing else does today" nixhost's own
 # README promises, exercised at scale rather than the two-or-three-fixture size

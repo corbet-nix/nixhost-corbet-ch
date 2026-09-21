@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # lib/hosts.nix -- `lib.assertHosts`
 #
 # THE CROSS-HOST LAYER, and deliberately nothing else. `modules/nixhost.nix` already validates one

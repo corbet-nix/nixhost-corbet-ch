@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # checks/hosts.nix
 #
 # `lib/hosts.nix` proven in both directions. Three cross-host checks, each shown to FIRE on a real

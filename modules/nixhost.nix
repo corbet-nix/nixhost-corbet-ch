@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # THE NAMESPACE ROOT: one host, addressed as a path. `nixhost.name` is the first segment of every
 # fact this family states about a machine -- `fileserver.storage.disks.solid0`,
 # `workstation.cpu.microarch` -- and this module declares and checks everything hanging off it.
