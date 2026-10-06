@@ -1,5 +1,9 @@
 result
 result-*
+nix
+target/
+__pycache__/
+*.log
 .direnv/
 .envrc.local
 *.swp

@@ -351,13 +351,13 @@ strength of the same reasoning but is not yet backed by a check — see
 
 ```nix
 {
-  inputs.nixhost.url = "github:corbet-nix/nixhost-corbet-ch";
+  inputs.nixhost.url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git?allRefs=1";
 
   # nixhost itself depends on none of these -- they are the owners of the facts it mirrors, and a
   # host brings in whichever of them it actually has facts for.
-  inputs.nixcpu.url = "github:corbet-nix/nixcpu-corbet-ch";
-  inputs.nixram.url = "github:corbet-nix/nixram-corbet-ch";
-  inputs.nixgpu.url = "github:corbet-nix/nixgpu-corbet-ch";
+  inputs.nixcpu.url = "git+https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch.git?allRefs=1";
+  inputs.nixram.url = "git+https://git.corbet.ch/corbet-nix/nixram-corbet-ch.git?allRefs=1";
+  inputs.nixgpu.url = "git+https://git.corbet.ch/corbet-nix/nixgpu-corbet-ch.git?allRefs=1";
 
   outputs = { self, nixpkgs, nixhost, nixcpu, nixram, nixgpu, ... }: {
     nixosConfigurations.example-host = nixpkgs.lib.nixosSystem {
@@ -404,6 +404,12 @@ Reading a fact back out anywhere else in the same flake: `self.nixosConfiguratio
 config.nixhost.resources.ram.totalMiB` — no separate query language, just the ordinary module
 system every other fact in a NixOS configuration already goes through.
 
+Full option reference lives in `modules/nixhost/`: `identity.nix` (`name`, `stance`),
+`resources.nix` (the level-1 mirrors), `environments.nix` (envelope types plus `environments`),
+`assertions.nix` (every build refusal), with the mirror probes and the consistency arithmetic
+in `probes.nix` / `budgets.nix`. The shipped `examples/host/` shows every one of those
+options set the way a real host sets them (facts at their owners, claims under `nixhost`).
+
 ## Status
 
 The module and its eight assertion groups are complete, exported for NixOS, system-manager, and
@@ -418,15 +424,26 @@ rather than the option-shape stubs `checks/` supplies, whether a GPU claim namin
 mirrored inventory doesn't contain should itself be an error, the cross-host graph resolved across
 two real hosts, and behavior at a host running more than a couple of environments at once.
 
+## Roadmap
+
+In dependency order — each item closes exactly one open question in
+[`experiments/README.md`](experiments/README.md), nothing here invents new scope:
+
+1. Prove `darwinModules.nixhost` against a real nix-darwin evaluation (experiment 001).
+2. Prove the mirrors against the REAL domain modules, not the `checks/domain-stubs.nix` shape.
+3. Decide the per-environment VRAM claim against nixgpu's live pressure-watcher behavior.
+4. Decide whether a GPU claim naming an unknown device is itself an error.
+5. Resolve the cross-host graph across two real hosts; re-measure at fleet scale.
+
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `flake.nix` | Flake entry point: `nixosModules.default` / `systemManagerModules.default` / `darwinModules.default` (the same file, all three). |
-| `modules/nixhost.nix` | The module: the full option surface (`stance`, `resources`, `environments`) and the eight assertion groups. Every `resources` field is a read-only mirror of the domain that owns it, read through `lib.probeFact`. |
+| `flake.nix` | Flake entry point. Module outputs (one file, all backends): `nixosModules.nixhost` / `nixosModules.default`, `systemManagerModules.nixhost` / `systemManagerModules.default`, `homeManagerModules.nixhost` / `homeManagerModules.default`, `darwinModules.nixhost` / `darwinModules.default`. Plain-function outputs: `lib.assertHosts` (cross-host), `lib.probeFact` / `lib.collectProbes` (cross-namespace). Eval outputs: `checks` (eval-time tests, one file per property), `formatter` (`nixfmt-rfc-style`). |
+| `modules/nixhost.nix` | Front door: imports `modules/nixhost/` — `identity.nix` (`name`, `stance`), `resources.nix` (the level-1 mirrors), `environments.nix` (envelope types plus `environments`), `assertions.nix` (the eight assertion groups), with shared probes/arithmetic in `probes.nix` / `budgets.nix`. Every `resources` field is a read-only mirror of the domain that owns it, read through `lib.probeFact`. |
 | `lib/hosts.nix`, `lib/facts.nix` | The two plain-function `lib` outputs: `assertHosts` (cross-host) and `probeFact`/`collectProbes` (cross-namespace). Neither is a module, and neither is specific to this repo's own use of it — see their own sections above. |
 | `examples/host/configuration.nix` | A complete, self-contained, entirely fictional host — the shape `checks/`'s `example/modules-evaluate` test proves evaluates cleanly on its own. |
-| `checks/` | Eval-time tests: every assertion proven in both directions, plus NixOS/system-manager backend parity. `checks/domain-stubs.nix` supplies the mirrored domains' option SHAPE, so the mirrors can be tested without this repo taking a flake input on five other repos. `checks/facts.nix`/`checks/facts-integration.nix` prove `lib.probeFact` itself; the `fact-wiring/*` group in `checks/default.nix` proves it composed through this module's own real mirrors. |
+| `checks/` | Eval-time tests: every assertion proven in both directions, plus NixOS/system-manager backend parity — one file per property (`identity`, `floors`, `native`, `nesting`, `microarch`, `ram`, `cpu`, `gpu`, `mirrors`, `ceilings`, `backend-parity`, `example`, `fact-wiring`), shared harness in `helpers.nix`, index in `default.nix`. `checks/domain-stubs.nix` supplies the mirrored domains' option SHAPE, so the mirrors can be tested without this repo taking a flake input on five other repos. `checks/facts.nix`/`checks/facts-integration.nix` prove `lib.probeFact` itself; the `fact-wiring/*` group in `checks/fact-wiring.nix` proves it composed through this module's own real mirrors. |
 | `experiments/`, `studies/` | Open questions this repo's own reasoning hasn't yet measured, and the (currently empty) record of the ones that have been. |
 
 ## Licence
