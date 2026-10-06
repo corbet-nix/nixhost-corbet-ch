@@ -63,15 +63,14 @@ let
   # Keyed dedup in ONE pass, deliberately not a pairwise compare: a cross-host check written O(n^2)
   # measures its own algorithm rather than the hosts, and past 100 hosts that stops being academic.
   # fact value -> [ every slug claiming it ]
-  claimants = extract: hosts:
-    lib.foldl'
-      (acc: slug:
-        lib.foldl'
-          (inner: key: inner // { ${key} = (inner.${key} or [ ]) ++ [ slug ]; })
-          acc
-          (extract hosts.${slug}))
-      { }
-      (lib.attrNames hosts);
+  claimants =
+    extract: hosts:
+    lib.foldl' (
+      acc: slug:
+      lib.foldl' (inner: key: inner // { ${key} = (inner.${key} or [ ]) ++ [ slug ]; }) acc (
+        extract hosts.${slug}
+      )
+    ) { } (lib.attrNames hosts);
 
   # ⚠ DEDUPE THE SLUGS, not just count the claims. Caught by this file's own near-miss test on
   # first run: a host declaring the same disk under two names appends its slug TWICE, so a naive
@@ -79,8 +78,7 @@ let
   # not exist, blaming the wrong layer for a real but intra-host error. That error belongs to the
   # per-host disk table, which already refuses it (`nixstorage.disks` asserts on duplicate device
   # paths); this file must stay silent on it or two layers report one problem differently.
-  contested = claims:
-    lib.filter (k: lib.length (lib.unique claims.${k}) > 1) (lib.attrNames claims);
+  contested = claims: lib.filter (k: lib.length (lib.unique claims.${k}) > 1) (lib.attrNames claims);
 
   # `or { }` at every level is the incomplete-host property from the header, not habit.
   disksOf = h: lib.mapAttrsToList (_: d: d.device or null) (h.resources.storage.disks or { });
@@ -90,31 +88,39 @@ let
   # collide with another host's null.
   declared = lib.filter (v: v != null);
 
-  contestedFacts = hosts: check: extract: consequence:
-    let claims = claimants (h: declared (extract h)) hosts; in
-    map
-      (key:
-        let who = lib.unique claims.${key}; in
-        {
-          inherit check;
-          fact = key;
-          slugs = who;
-          detail = "`${key}` is claimed by ${toString (lib.length who)} hosts (${lib.concatStringsSep ", " who}). ${consequence}";
-        })
-      (contested claims);
+  contestedFacts =
+    hosts: check: extract: consequence:
+    let
+      claims = claimants (h: declared (extract h)) hosts;
+    in
+    map (
+      key:
+      let
+        who = lib.unique claims.${key};
+      in
+      {
+        inherit check;
+        fact = key;
+        slugs = who;
+        detail = "`${key}` is claimed by ${toString (lib.length who)} hosts (${lib.concatStringsSep ", " who}). ${consequence}";
+      }
+    ) (contested claims);
 in
 {
   # Returns `{ ok; violations; message; }` rather than throwing, so a caller renders the whole list
   # at once instead of repairing the hosts one aborted evaluation at a time.
-  assertHosts = { hosts }:
+  assertHosts =
+    { hosts }:
     let
       violations =
         contestedFacts hosts "disk-claimed-once" disksOf
           "DATA LOSS RISK: two hosts writing one physical disk. Neither host's own build can detect this -- the fact that makes it wrong is in the other host's configuration."
-        ++ contestedFacts hosts "lan-address-unique" (addrsOf "lan")
-          "One of them will be unreachable, silently and non-deterministically, depending on which claimed the address most recently."
-        ++ contestedFacts hosts "overlay-address-unique" (addrsOf "overlay")
-          "Overlay peers resolve by address; a duplicate routes traffic to whichever peer the coordinator saw last.";
+        ++
+          contestedFacts hosts "lan-address-unique" (addrsOf "lan")
+            "One of them will be unreachable, silently and non-deterministically, depending on which claimed the address most recently."
+        ++
+          contestedFacts hosts "overlay-address-unique" (addrsOf "overlay")
+            "Overlay peers resolve by address; a duplicate routes traffic to whichever peer the coordinator saw last.";
     in
     {
       inherit violations;
@@ -122,8 +128,6 @@ in
 
       # Pre-rendered because the caller that needs this is an `assertion`/`message` pair, and every
       # caller would otherwise write the same fold.
-      message = lib.concatMapStringsSep "\n"
-        (v: "  - [${v.check}] ${v.fact}: ${v.detail}")
-        violations;
+      message = lib.concatMapStringsSep "\n" (v: "  - [${v.check}] ${v.fact}: ${v.detail}") violations;
     };
 }

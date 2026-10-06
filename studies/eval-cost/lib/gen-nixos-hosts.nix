@@ -25,14 +25,15 @@
 #                 moves the pin -- a stale hand-copied rev here would silently start comparing
 #                 two different nixpkgs revisions and no longer isolate "plain data vs.
 #                 evaluated config" as the only variable.
-{ n
-, collide ? null
-, nixpkgsRef ? (
+{
+  n,
+  collide ? null,
+  nixpkgsRef ? (
     let
       locked = (builtins.fromJSON (builtins.readFile ../../../flake.lock)).nodes.nixpkgs.locked;
     in
     "github:${locked.owner}/${locked.repo}/${locked.rev}"
-  )
+  ),
 }:
 let
   npkgs = builtins.getFlake nixpkgsRef;
@@ -41,15 +42,9 @@ let
   factsFor = i: {
     ram.totalMiB = 65536;
     net.lan0.addresses.lan =
-      if collide == "ip" && i == 1 then
-        "198.51.100.1"
-      else
-        "198.51.100.${toString (i + 1)}";
+      if collide == "ip" && i == 1 then "198.51.100.1" else "198.51.100.${toString (i + 1)}";
     storage.disks.disk0.byId =
-      if collide == "disk" && i == 1 then
-        "ata-DISK-host0-0"
-      else
-        "ata-DISK-host${toString i}-0";
+      if collide == "disk" && i == 1 then "ata-DISK-host0-0" else "ata-DISK-host${toString i}-0";
   };
 
   mkHost = i: {

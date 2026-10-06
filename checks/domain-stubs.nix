@@ -39,7 +39,10 @@
     # what is under test is nixhost's read of the path, never nixcpu's own validation of the value.
     nixcpu = {
       arch = lib.mkOption {
-        type = lib.types.enum [ "x86_64" "aarch64" ];
+        type = lib.types.enum [
+          "x86_64"
+          "aarch64"
+        ];
         description = "Stub of nixcpu.arch. No default, exactly as upstream.";
       };
       microarch = lib.mkOption {

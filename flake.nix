@@ -11,10 +11,18 @@
     system-manager.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { self, nixpkgs, system-manager }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      system-manager,
+    }:
     let
       lib = nixpkgs.lib;
-      supportedSystems = [ "x86_64-linux" "aarch64-linux" ];
+      supportedSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       forAllSystems = lib.genAttrs supportedSystems;
       pkgsFor = system: import nixpkgs { inherit system; };
     in
@@ -63,7 +71,8 @@
         inherit (import ./lib/facts.nix { inherit lib; }) probeFact collectProbes;
       };
 
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         import ./checks {
           pkgs = pkgsFor system;
           inherit lib nixpkgs system;
@@ -72,8 +81,9 @@
           assertHosts = self.lib.assertHosts;
           probeFact = self.lib.probeFact;
           collectProbes = self.lib.collectProbes;
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixpkgs-fmt);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
 }

@@ -14,17 +14,18 @@ let
   hostList = builtins.attrValues hosts;
 
   # fact -> [names of every host that claims it]
-  collect = extract:
-    builtins.foldl'
-      (acc: h:
-        let k = extract h; in
-        acc // { ${k} = (acc.${k} or [ ]) ++ [ h.name ]; }
-      )
-      { }
-      hostList;
+  collect =
+    extract:
+    builtins.foldl' (
+      acc: h:
+      let
+        k = extract h;
+      in
+      acc // { ${k} = (acc.${k} or [ ]) ++ [ h.name ]; }
+    ) { } hostList;
 
-  duplicatesOf = claims:
-    builtins.filter (k: builtins.length claims.${k} > 1) (builtins.attrNames claims);
+  duplicatesOf =
+    claims: builtins.filter (k: builtins.length claims.${k} > 1) (builtins.attrNames claims);
 
   ipClaims = collect (h: h.net.lan0.addresses.lan);
   diskClaims = collect (h: h.storage.disks.disk0.byId);

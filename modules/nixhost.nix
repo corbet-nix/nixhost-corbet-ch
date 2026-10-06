@@ -83,7 +83,12 @@
 # machine and its successor keeps the slug, so every cross-host reference stays valid. Hardware
 # identity lives entirely in the domain tables (a disk's by-id path, an interface's address) --
 # those change on a replacement, never the name.
-{ config, options, lib, ... }:
+{
+  config,
+  options,
+  lib,
+  ...
+}:
 
 with lib;
 
@@ -109,13 +114,51 @@ let
   # -- deliberately NOT folded into `extraFactWarnings` below, because those three already get a
   # louder, conditional report (an assertion, gated on something actually depending on the
   # ceiling) and an unconditional warning beside it would be noise on top of a build failure.
-  archProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "arch" ]; fallback = null; };
-  microarchProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "microarch" ]; fallback = null; };
-  coresProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "cores" ]; fallback = null; };
-  threadsProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "threads" ]; fallback = null; };
-  coreTypesProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "coreTypes" ]; fallback = null; };
-  schedulerProbe = probeFact { inherit config; namespace = "nixcpu"; path = [ "scheduler" ]; fallback = null; };
-  ramTotalProbe = probeFact { inherit config; namespace = "nixram"; path = [ "hardware" "totalMiB" ]; fallback = null; };
+  archProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "arch" ];
+    fallback = null;
+  };
+  microarchProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "microarch" ];
+    fallback = null;
+  };
+  coresProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "cores" ];
+    fallback = null;
+  };
+  threadsProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "threads" ];
+    fallback = null;
+  };
+  coreTypesProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "coreTypes" ];
+    fallback = null;
+  };
+  schedulerProbe = probeFact {
+    inherit config;
+    namespace = "nixcpu";
+    path = [ "scheduler" ];
+    fallback = null;
+  };
+  ramTotalProbe = probeFact {
+    inherit config;
+    namespace = "nixram";
+    path = [
+      "hardware"
+      "totalMiB"
+    ];
+    fallback = null;
+  };
   # `nixgpu`, NOT `nixgpu.stableDevicePaths`, and deliberately so -- this one is the exception to the
   # owner-at-the-module-boundary rule the other probes follow. Pushing the owner deeper buys accuracy
   # about "not composed here" and gives up detection of a rename AT that depth, and for nixgpu that
@@ -123,9 +166,27 @@ let
   # composing nixgpu today IS composing stableDevicePaths and the partial-composition case does not
   # exist -- while a rename of `stableDevicePaths.devices` is real, has a decoy in checks/, and would
   # go silent under the deeper owner. Revisit if `kernel` ever ships as a separately-composable module.
-  gpuProbe = probeFact { inherit config; namespace = "nixgpu"; path = [ "stableDevicePaths" "devices" ]; fallback = { }; };
-  disksProbe = probeFact { inherit config; namespace = "nixstorage.disks"; path = [ ]; fallback = { }; };
-  netProbe = probeFact { inherit config; namespace = "nixnet.interfaces"; path = [ ]; fallback = { }; };
+  gpuProbe = probeFact {
+    inherit config;
+    namespace = "nixgpu";
+    path = [
+      "stableDevicePaths"
+      "devices"
+    ];
+    fallback = { };
+  };
+  disksProbe = probeFact {
+    inherit config;
+    namespace = "nixstorage.disks";
+    path = [ ];
+    fallback = { };
+  };
+  netProbe = probeFact {
+    inherit config;
+    namespace = "nixnet.interfaces";
+    path = [ ];
+    fallback = { };
+  };
   # `nixaudio.fabric.catalogue`, following the DEFAULT owner-subtree convention `disksProbe`/
   # `netProbe` already use above, NOT `gpuProbe`'s exception: nixaudio is not one flat option
   # surface the way nixgpu currently is (see the workstation story's own split table --
@@ -137,7 +198,12 @@ let
   # Mirrors `nixaudio.fabric.catalogue` ONLY -- see `resources.audio`'s own description for why
   # `nixaudio.resolvedDevices` (a real, separate, existing option) is deliberately NOT mirrored
   # here: it answers a permissions question, not an existence one, and is nixaudio's alone to read.
-  audioProbe = probeFact { inherit config; namespace = "nixaudio.fabric.catalogue"; path = [ ]; fallback = { }; };
+  audioProbe = probeFact {
+    inherit config;
+    namespace = "nixaudio.fabric.catalogue";
+    path = [ ];
+    fallback = { };
+  };
 
   # The eight mirrors with no ceiling arithmetic behind them -- an empty result is ALSO their
   # legitimate, common answer (most hosts have no GPU; plenty never set a scheduler), so they warn
@@ -156,29 +222,32 @@ let
   #   so there is no ceiling to gate an assertion on -- warning unconditionally is the only way an
   #   operator learns their `nixhost.resources.cpu.threads` mirror resolved to `null` instead of
   #   the thread count nixcpu requires them to state.
-  extraFactWarnings = (collectProbes [
-    microarchProbe
-    threadsProbe
-    coreTypesProbe
-    schedulerProbe
-    gpuProbe
-    disksProbe
-    netProbe
-    audioProbe
-  ]).warnings;
+  extraFactWarnings =
+    (collectProbes [
+      microarchProbe
+      threadsProbe
+      coreTypesProbe
+      schedulerProbe
+      gpuProbe
+      disksProbe
+      netProbe
+      audioProbe
+    ]).warnings;
 
   # A quantity that must be strictly positive, and may be fractional -- the shape a CPU quota
   # claim actually needs (podman and cgroup quotas are routinely expressed as e.g. 1.5 cores),
   # which no single `types.ints.*` helper covers on its own.
-  positiveNumber = types.addCheck
-    (types.either types.int types.float)
-    (x: x > 0);
+  positiveNumber = types.addCheck (types.either types.int types.float) (x: x > 0);
 
   # ── Level 2: one environment's stance on one named GPU ─────────────────────────────────────
   gpuClaimSubmodule = types.submodule {
     options = {
       access = mkOption {
-        type = types.enum [ "none" "shared" "exclusive" ];
+        type = types.enum [
+          "none"
+          "shared"
+          "exclusive"
+        ];
         default = "none";
         description = ''
           What this environment is allowed to do with the identically-named
@@ -198,7 +267,13 @@ let
   environmentSubmodule = types.submodule {
     options = {
       kind = mkOption {
-        type = types.enum [ "k3s" "vm" "podman" "lxc" "native" ];
+        type = types.enum [
+          "k3s"
+          "vm"
+          "podman"
+          "lxc"
+          "native"
+        ];
         example = "k3s";
         description = ''
           What kind of environment this is. Required, with no default: an environment this
@@ -404,35 +479,46 @@ let
   # nothing to check against. Same value, opposite meanings; only the origin distinguishes them.
   envContainers =
     let
-      walk = prefix: envs:
-        concatMap
-          (n:
-            let node = envs.${n}; here = "${prefix}.${n}"; in
-            [{
+      walk =
+        prefix: envs:
+        concatMap (
+          n:
+          let
+            node = envs.${n};
+            here = "${prefix}.${n}";
+          in
+          [
+            {
               path = here;
               children = node.environments;
               ram = node.resources.ram.limitMiB;
               cpu = node.resources.cpu.quotaCores;
               ceilingIsMirrored = false;
-            }]
-            ++ walk here node.environments)
-          (attrNames envs);
+            }
+          ]
+          ++ walk here node.environments
+        ) (attrNames envs);
     in
-    [{
-      path = "host";
-      children = cfg.environments;
-      ram = cfg.resources.ram.totalMiB;
-      # Physical cores, never threads: SMT adds schedulable slots, not execution capacity.
-      cpu = cfg.resources.cpu.cores;
-      ceilingIsMirrored = true;
-    }]
+    [
+      {
+        path = "host";
+        children = cfg.environments;
+        ram = cfg.resources.ram.totalMiB;
+        # Physical cores, never threads: SMT adds schedulable slots, not execution capacity.
+        cpu = cfg.resources.cpu.cores;
+        ceilingIsMirrored = true;
+      }
+    ]
     ++ walk "host" cfg.environments;
 
   # Every environment node, derived from the same walk rather than re-walking.
-  allEnvNodes =
-    concatMap
-      (c: map (n: { path = "${c.path}.${n}"; env = c.children.${n}; }) (attrNames c.children))
-      envContainers;
+  allEnvNodes = concatMap (
+    c:
+    map (n: {
+      path = "${c.path}.${n}";
+      env = c.children.${n};
+    }) (attrNames c.children)
+  ) envContainers;
 
   # Children's claims summed against the ceiling of the container they actually stand in. `null`
   # is excluded rather than counted as zero, for the reason each option's own description gives:
@@ -446,16 +532,24 @@ let
   # traversal of `cfg.environments` is that a separately-written "does anything depend on this
   # ceiling" test can drift out of step with the arithmetic it exists to protect -- and the failure
   # mode of that drift is the silent one, a guard that has quietly stopped guarding.
-  budgetsFor = pick: map
-    (c: {
+  budgetsFor =
+    pick:
+    map (c: {
       inherit (c) path ceilingIsMirrored;
-      claimed = foldl'
-        (acc: n: let v = pick c.children.${n}; in if v == null then acc else acc + v)
-        0
-        (attrNames c.children);
-      ceiling = pick { resources = { ram.limitMiB = c.ram; cpu.quotaCores = c.cpu; }; };
-    })
-    envContainers;
+      claimed = foldl' (
+        acc: n:
+        let
+          v = pick c.children.${n};
+        in
+        if v == null then acc else acc + v
+      ) 0 (attrNames c.children);
+      ceiling = pick {
+        resources = {
+          ram.limitMiB = c.ram;
+          cpu.quotaCores = c.cpu;
+        };
+      };
+    }) envContainers;
 
   ramBudgets = budgetsFor (e: e.resources.ram.limitMiB);
   cpuBudgets = budgetsFor (e: e.resources.cpu.quotaCores);
@@ -464,9 +558,13 @@ let
   # micro-optimisation: a container whose children claim nothing has no use for a ceiling, so its
   # ceiling must not be examined at all -- neither compared against, nor reported as missing. Nix's
   # `&&` short-circuits, so writing the condition in this order says exactly that and costs nothing.
-  overcommitted = unit: concatMap
-    (b: optional (b.claimed > 0 && b.ceiling != null && b.claimed > b.ceiling)
-      "${b.path}: its environments claim ${toString b.claimed} ${unit}, but ${b.path} has ${toString b.ceiling} ${unit}");
+  overcommitted =
+    unit:
+    concatMap (
+      b:
+      optional (b.claimed > 0 && b.ceiling != null && b.claimed > b.ceiling)
+        "${b.path}: its environments claim ${toString b.claimed} ${unit}, but ${b.path} has ${toString b.ceiling} ${unit}"
+    );
 
   # A ceiling that came from a MIRROR and did not resolve, while something depends on it. Only the
   # root container can be in this state (see `envContainers`' own note on `ceilingIsMirrored`), but
@@ -486,45 +584,45 @@ let
   # `ceiling` is the container's RAM LIMIT, not its reservation: what bounds the floors a container
   # can hand out is how much that container has, and hard-reserving beyond it promises memory that
   # was never available at that level in the first place.
-  hardReserveBudgets = map
-    (c: {
-      inherit (c) path ceilingIsMirrored;
-      claimed = foldl'
-        (acc: n:
-          let v = c.children.${n}.resources.ram.hardReserveMiB;
-          in if v == null then acc else acc + v)
-        0
-        (attrNames c.children);
-      ceiling = c.ram;
-    })
-    envContainers;
+  hardReserveBudgets = map (c: {
+    inherit (c) path ceilingIsMirrored;
+    claimed = foldl' (
+      acc: n:
+      let
+        v = c.children.${n}.resources.ram.hardReserveMiB;
+      in
+      if v == null then acc else acc + v
+    ) 0 (attrNames c.children);
+    ceiling = c.ram;
+  }) envContainers;
 
   # Distinct from `overcommitted` because the failure MEANS something different and the operator
   # needs to be told which one they hit: exceeding a cap is over-allocation that the kernel will
   # throttle or reclaim its way out of, while over-promising `memory.min` is a guarantee that
   # cannot be partially honoured -- the kernel resolves it by killing something.
-  hardReserveViolations = concatMap
-    (b: optional (b.claimed > 0 && b.ceiling != null && b.claimed > b.ceiling)
-      "${b.path}: its environments hard-reserve ${toString b.claimed} MiB between them, but ${b.path} has ${toString b.ceiling} MiB")
-    hardReserveBudgets;
+  hardReserveViolations = concatMap (
+    b:
+    optional (b.claimed > 0 && b.ceiling != null && b.claimed > b.ceiling)
+      "${b.path}: its environments hard-reserve ${toString b.claimed} MiB between them, but ${b.path} has ${toString b.ceiling} MiB"
+  ) hardReserveBudgets;
 
   # Per-environment coherence: a floor above your own cap, or a hard floor above your own soft one.
   # Neither is caught by the sums above (each is a single environment contradicting ITSELF, not its
   # siblings), and both are the shape a copy-paste between hosts produces.
-  incoherentFloors = concatMap
-    (node:
-      let
-        r = node.env.resources.ram;
-        overCap = r.hardReserveMiB != null && r.limitMiB != null && r.hardReserveMiB > r.limitMiB;
-        softOverCap = r.reserveMiB != null && r.limitMiB != null && r.reserveMiB > r.limitMiB;
-        # A hard floor at or above the soft floor makes the soft one dead: `memory.min` already
-        # protects that much unconditionally, so `memory.low` never gets a chance to mean anything.
-        hardOverSoft = r.hardReserveMiB != null && r.reserveMiB != null && r.hardReserveMiB > r.reserveMiB;
-      in
-      optional overCap "${node.path}: hardReserveMiB ${toString r.hardReserveMiB} exceeds its own limitMiB ${toString r.limitMiB} -- it cannot be guaranteed memory it is capped below"
-      ++ optional softOverCap "${node.path}: reserveMiB ${toString r.reserveMiB} exceeds its own limitMiB ${toString r.limitMiB} -- it cannot prefer to keep more than it may use"
-      ++ optional hardOverSoft "${node.path}: hardReserveMiB ${toString r.hardReserveMiB} exceeds reserveMiB ${toString r.reserveMiB} -- the hard floor already protects that much unconditionally, so the soft floor can never take effect")
-    allEnvNodes;
+  incoherentFloors = concatMap (
+    node:
+    let
+      r = node.env.resources.ram;
+      overCap = r.hardReserveMiB != null && r.limitMiB != null && r.hardReserveMiB > r.limitMiB;
+      softOverCap = r.reserveMiB != null && r.limitMiB != null && r.reserveMiB > r.limitMiB;
+      # A hard floor at or above the soft floor makes the soft one dead: `memory.min` already
+      # protects that much unconditionally, so `memory.low` never gets a chance to mean anything.
+      hardOverSoft = r.hardReserveMiB != null && r.reserveMiB != null && r.hardReserveMiB > r.reserveMiB;
+    in
+    optional overCap "${node.path}: hardReserveMiB ${toString r.hardReserveMiB} exceeds its own limitMiB ${toString r.limitMiB} -- it cannot be guaranteed memory it is capped below"
+    ++ optional softOverCap "${node.path}: reserveMiB ${toString r.reserveMiB} exceeds its own limitMiB ${toString r.limitMiB} -- it cannot prefer to keep more than it may use"
+    ++ optional hardOverSoft "${node.path}: hardReserveMiB ${toString r.hardReserveMiB} exceeds reserveMiB ${toString r.reserveMiB} -- the hard floor already protects that much unconditionally, so the soft floor can never take effect"
+  ) allEnvNodes;
 
   ramViolations = overcommitted "MiB" ramBudgets;
   cpuViolations = overcommitted "cores" cpuBudgets;
@@ -535,30 +633,36 @@ let
   # depths on purpose: a device name is host-scoped (see the gpu option's own description), so a
   # VM claiming a card exclusively and a container three levels down claiming it shared are
   # contending for one piece of silicon and must collide here.
-  gpuClaimsByDevice =
-    foldl'
-      (acc: node:
-        foldl'
-          (acc2: gpuName:
-            let access = node.env.resources.gpu.${gpuName}.access;
-            in
-            if access == "none" then acc2
-            else acc2 // {
-              ${gpuName} = (acc2.${gpuName} or [ ]) ++ [{ env = node.path; inherit access; }];
-            })
-          acc
-          (attrNames node.env.resources.gpu))
-      { }
-      allEnvNodes;
+  gpuClaimsByDevice = foldl' (
+    acc: node:
+    foldl' (
+      acc2: gpuName:
+      let
+        access = node.env.resources.gpu.${gpuName}.access;
+      in
+      if access == "none" then
+        acc2
+      else
+        acc2
+        // {
+          ${gpuName} = (acc2.${gpuName} or [ ]) ++ [
+            {
+              env = node.path;
+              inherit access;
+            }
+          ];
+        }
+    ) acc (attrNames node.env.resources.gpu)
+  ) { } allEnvNodes;
 
   # A device is in conflict when more than one environment claims it AND at least one of those
   # claims is "exclusive" -- any number of "shared" claimants alone is fine (that is the whole
   # point of "shared"); two "exclusive" claimants, or one "exclusive" beside any other claim,
   # both count. Not a precedence puzzle: exactly one of the two promises is false, and resolving
   # it by attribute ordering would silently pick a winner.
-  gpuConflicts = filterAttrs
-    (_: claims: length claims > 1 && any (c: c.access == "exclusive") claims)
-    gpuClaimsByDevice;
+  gpuConflicts = filterAttrs (
+    _: claims: length claims > 1 && any (c: c.access == "exclusive") claims
+  ) gpuClaimsByDevice;
 
   # `x86_64-v1`..`-v4` are the real psABI microarchitecture levels CachyOS kernel package names
   # carry (`linux-cachyos-…-x86_64-v3`); an aarch64-family string here
@@ -585,9 +689,11 @@ let
   # perfectly ordinary host -- nixhost imported, nixcpu not -- into a build failure over a fact
   # nothing on it uses.
   microarchMismatch =
-    cfg.resources.cpu.microarch != null && cfg.resources.cpu.arch != null && (
-      (cfg.resources.cpu.arch != "x86_64" && looksLikeX86Microarch cfg.resources.cpu.microarch) ||
-      (cfg.resources.cpu.arch != "aarch64" && looksLikeAarch64Microarch cfg.resources.cpu.microarch)
+    cfg.resources.cpu.microarch != null
+    && cfg.resources.cpu.arch != null
+    && (
+      (cfg.resources.cpu.arch != "x86_64" && looksLikeX86Microarch cfg.resources.cpu.microarch)
+      || (cfg.resources.cpu.arch != "aarch64" && looksLikeAarch64Microarch cfg.resources.cpu.microarch)
     );
 
   # The ASSERT-RESOLVED companion to the check above, and the same reasoning as the RAM/CPU
@@ -629,22 +735,68 @@ let
   # which leaves the readOnly violation as the only thing left in here that can throw.
   mirrorOverridden = opt: !(builtins.tryEval (length opt.definitions)).success;
 
-  overriddenMirrors = filter (m: mirrorOverridden m.opt)
-    (
-      let r = options.nixhost.resources; in [
-        { path = "resources.cpu.arch"; owner = "nixcpu.arch"; opt = r.cpu.arch; }
-        { path = "resources.cpu.microarch"; owner = "nixcpu.microarch"; opt = r.cpu.microarch; }
-        { path = "resources.cpu.cores"; owner = "nixcpu.cores"; opt = r.cpu.cores; }
-        { path = "resources.cpu.threads"; owner = "nixcpu.threads"; opt = r.cpu.threads; }
-        { path = "resources.cpu.coreTypes"; owner = "nixcpu.coreTypes"; opt = r.cpu.coreTypes; }
-        { path = "resources.cpu.scheduler"; owner = "nixcpu.scheduler"; opt = r.cpu.scheduler; }
-        { path = "resources.ram.totalMiB"; owner = "nixram.hardware.totalMiB"; opt = r.ram.totalMiB; }
-        { path = "resources.gpu"; owner = "nixgpu.stableDevicePaths.devices"; opt = r.gpu; }
-        { path = "resources.audio"; owner = "nixaudio.fabric.catalogue"; opt = r.audio; }
-        { path = "resources.storage.disks"; owner = "nixstorage.disks"; opt = r.storage.disks; }
-        { path = "resources.net"; owner = "nixnet.interfaces"; opt = r.net; }
-      ]
-    );
+  overriddenMirrors = filter (m: mirrorOverridden m.opt) (
+    let
+      r = options.nixhost.resources;
+    in
+    [
+      {
+        path = "resources.cpu.arch";
+        owner = "nixcpu.arch";
+        opt = r.cpu.arch;
+      }
+      {
+        path = "resources.cpu.microarch";
+        owner = "nixcpu.microarch";
+        opt = r.cpu.microarch;
+      }
+      {
+        path = "resources.cpu.cores";
+        owner = "nixcpu.cores";
+        opt = r.cpu.cores;
+      }
+      {
+        path = "resources.cpu.threads";
+        owner = "nixcpu.threads";
+        opt = r.cpu.threads;
+      }
+      {
+        path = "resources.cpu.coreTypes";
+        owner = "nixcpu.coreTypes";
+        opt = r.cpu.coreTypes;
+      }
+      {
+        path = "resources.cpu.scheduler";
+        owner = "nixcpu.scheduler";
+        opt = r.cpu.scheduler;
+      }
+      {
+        path = "resources.ram.totalMiB";
+        owner = "nixram.hardware.totalMiB";
+        opt = r.ram.totalMiB;
+      }
+      {
+        path = "resources.gpu";
+        owner = "nixgpu.stableDevicePaths.devices";
+        opt = r.gpu;
+      }
+      {
+        path = "resources.audio";
+        owner = "nixaudio.fabric.catalogue";
+        opt = r.audio;
+      }
+      {
+        path = "resources.storage.disks";
+        owner = "nixstorage.disks";
+        opt = r.storage.disks;
+      }
+      {
+        path = "resources.net";
+        owner = "nixnet.interfaces";
+        opt = r.net;
+      }
+    ]
+  );
 in
 {
   options.nixhost = {
@@ -665,7 +817,11 @@ in
 
     stance = {
       backend = mkOption {
-        type = types.enum [ "nixos" "system-manager" "nix-darwin" ];
+        type = types.enum [
+          "nixos"
+          "system-manager"
+          "nix-darwin"
+        ];
         example = "nixos";
         description = ''
           Which of the three backends this file is actually loaded as on this host --
@@ -1077,235 +1233,234 @@ in
   # something to see.
   config.warnings = extraFactWarnings;
 
-  config.assertions =
-    [
-      # Forces `name` to actually be read (see its own option description for why a default
-      # would defeat the point), and rejects the one value that would still type-check as `str`
-      # while being exactly as useless as leaving it unset: the empty string.
-      {
-        assertion = cfg.name != "";
-        message = ''
-          nixhost.name is unset (or empty). This is the namespace root every fact about this
-          host hangs off -- see this module's own header. There is no safe default: state the
-          real hostname explicitly.
-        '';
-      }
+  config.assertions = [
+    # Forces `name` to actually be read (see its own option description for why a default
+    # would defeat the point), and rejects the one value that would still type-check as `str`
+    # while being exactly as useless as leaving it unset: the empty string.
+    {
+      assertion = cfg.name != "";
+      message = ''
+        nixhost.name is unset (or empty). This is the namespace root every fact about this
+        host hangs off -- see this module's own header. There is no safe default: state the
+        real hostname explicitly.
+      '';
+    }
 
-      # `stance.class` and `stance.role` are `nullOr str`, so `""` type-checks -- and `""` is
-      # strictly WORSE than `null` here, which is why it gets its own assertion rather than being
-      # left to the type. A consumer asking `class != null` sees a host that HAS a class; a
-      # consumer asking `class == "tiny"` sees one that does not match. So an empty string reads
-      # as "declared" to one branch and "absent" to the other, and the two disagree silently and
-      # permanently. `null` at least means the same thing to every reader.
-      {
-        assertion = cfg.stance.class != "";
-        message = ''
-          nixhost.stance.class is the empty string. Use `null` to mean "not tracked for this
-          host" -- `""` is not a weaker version of that, it is a value that reads as SET to a
-          null-check and as UNSET to any comparison, so two consumers of the same fact will
-          disagree about it and neither will error.
-        '';
-      }
+    # `stance.class` and `stance.role` are `nullOr str`, so `""` type-checks -- and `""` is
+    # strictly WORSE than `null` here, which is why it gets its own assertion rather than being
+    # left to the type. A consumer asking `class != null` sees a host that HAS a class; a
+    # consumer asking `class == "tiny"` sees one that does not match. So an empty string reads
+    # as "declared" to one branch and "absent" to the other, and the two disagree silently and
+    # permanently. `null` at least means the same thing to every reader.
+    {
+      assertion = cfg.stance.class != "";
+      message = ''
+        nixhost.stance.class is the empty string. Use `null` to mean "not tracked for this
+        host" -- `""` is not a weaker version of that, it is a value that reads as SET to a
+        null-check and as UNSET to any comparison, so two consumers of the same fact will
+        disagree about it and neither will error.
+      '';
+    }
 
-      {
-        assertion = cfg.stance.role != "";
-        message = ''
-          nixhost.stance.role is the empty string. Use `null` to mean "not tracked for this
-          host" -- see `stance.class`'s own assertion for why `""` is worse than absent rather
-          than equivalent to it.
-        '';
-      }
+    {
+      assertion = cfg.stance.role != "";
+      message = ''
+        nixhost.stance.role is the empty string. Use `null` to mean "not tracked for this
+        host" -- see `stance.class`'s own assertion for why `""` is worse than absent rather
+        than equivalent to it.
+      '';
+    }
 
-      # Silent whenever `microarch` is null, whenever `arch` is null (the assertion below covers
-      # that case with a message that can actually say what to do about it), and whenever the two
-      # genuinely belong to the same family.
-      {
-        assertion = !microarchMismatch;
-        message = ''
-          nixhost.resources.cpu.microarch = "${toString cfg.resources.cpu.microarch}" does not
-          match nixhost.resources.cpu.arch = "${toString cfg.resources.cpu.arch}". An x86_64 psABI
-          level declared on an aarch64 host (or the reverse) is a typo surviving a copy-paste
-          between two hosts' configs, not a real configuration -- both fields still type-check as
-          plain strings, which is exactly why nothing but this check would ever catch it. Both
-          values are mirrors of nixcpu's own `arch`/`microarch`, so the fix belongs there.
-        '';
-      }
+    # Silent whenever `microarch` is null, whenever `arch` is null (the assertion below covers
+    # that case with a message that can actually say what to do about it), and whenever the two
+    # genuinely belong to the same family.
+    {
+      assertion = !microarchMismatch;
+      message = ''
+        nixhost.resources.cpu.microarch = "${toString cfg.resources.cpu.microarch}" does not
+        match nixhost.resources.cpu.arch = "${toString cfg.resources.cpu.arch}". An x86_64 psABI
+        level declared on an aarch64 host (or the reverse) is a typo surviving a copy-paste
+        between two hosts' configs, not a real configuration -- both fields still type-check as
+        plain strings, which is exactly why nothing but this check would ever catch it. Both
+        values are mirrors of nixcpu's own `arch`/`microarch`, so the fix belongs there.
+      '';
+    }
 
-      # ── MIRROR + ASSERT-RESOLVED: the three checks that refuse to guard nothing ─────────────
-      #
-      # Each of the three fires ONLY when something on this host actually depends on the missing
-      # fact, and that condition is the entire design. It is what keeps nixhost adoptable by a host
-      # that owns none of the domains it mirrors -- every mirror resolves to `null`/`{ }` there and
-      # nothing errors -- while making it impossible for that same host to ASK for a check and be
-      # handed silence instead.
-      #
-      # ALL THREE WAYS A FACT CAN FAIL TO ARRIVE end up here as one message, because `probeFact`'s
-      # own `state == "unresolved"` collapses them (see `lib/facts.nix`'s header): the domain is
-      # not imported, the domain is imported but the fact was never stated, or the owner rejected
-      # the value it was given. Each message below therefore names all three and says how to tell
-      # them apart -- evaluate the owner's own option -- rather than asserting the most likely one
-      # and misdiagnosing the other two.
-      {
-        assertion = !ramCeilingUnresolved;
-        message = ''
-          nixhost: an environment on this host declares `resources.ram.limitMiB`, but
-          nixhost.resources.ram.totalMiB did not resolve. That option is a read-only MIRROR of
-          `config.nixram.hardware.totalMiB`, so one of three things is true: nixram is not imported
-          on this host, it is imported and `hardware.totalMiB` was never set, or the value it was
-          given was rejected by nixram's own type. Evaluate `config.nixram.hardware.totalMiB`
-          directly to see which.
+    # ── MIRROR + ASSERT-RESOLVED: the three checks that refuse to guard nothing ─────────────
+    #
+    # Each of the three fires ONLY when something on this host actually depends on the missing
+    # fact, and that condition is the entire design. It is what keeps nixhost adoptable by a host
+    # that owns none of the domains it mirrors -- every mirror resolves to `null`/`{ }` there and
+    # nothing errors -- while making it impossible for that same host to ASK for a check and be
+    # handed silence instead.
+    #
+    # ALL THREE WAYS A FACT CAN FAIL TO ARRIVE end up here as one message, because `probeFact`'s
+    # own `state == "unresolved"` collapses them (see `lib/facts.nix`'s header): the domain is
+    # not imported, the domain is imported but the fact was never stated, or the owner rejected
+    # the value it was given. Each message below therefore names all three and says how to tell
+    # them apart -- evaluate the owner's own option -- rather than asserting the most likely one
+    # and misdiagnosing the other two.
+    {
+      assertion = !ramCeilingUnresolved;
+      message = ''
+        nixhost: an environment on this host declares `resources.ram.limitMiB`, but
+        nixhost.resources.ram.totalMiB did not resolve. That option is a read-only MIRROR of
+        `config.nixram.hardware.totalMiB`, so one of three things is true: nixram is not imported
+        on this host, it is imported and `hardware.totalMiB` was never set, or the value it was
+        given was rejected by nixram's own type. Evaluate `config.nixram.hardware.totalMiB`
+        directly to see which.
 
-          This is not a relaxed check, it is an absent one: the RAM oversubscription assertion is a
-          comparison against that total, so with no total every claim "fits" and the check passes
-          while checking nothing. Set `nixram.hardware.totalMiB`, or drop the environment's RAM
-          claim -- an environment with no `ram.limitMiB` makes no bounded claim and needs no
-          ceiling.
-        '';
-      }
+        This is not a relaxed check, it is an absent one: the RAM oversubscription assertion is a
+        comparison against that total, so with no total every claim "fits" and the check passes
+        while checking nothing. Set `nixram.hardware.totalMiB`, or drop the environment's RAM
+        claim -- an environment with no `ram.limitMiB` makes no bounded claim and needs no
+        ceiling.
+      '';
+    }
 
-      {
-        assertion = !cpuCeilingUnresolved;
-        message = ''
-          nixhost: an environment on this host declares `resources.cpu.quotaCores`, but
-          nixhost.resources.cpu.cores did not resolve. That option is a read-only MIRROR of
-          `config.nixcpu.cores` -- nixcpu not imported, imported with `cores` never set, or set to a
-          value nixcpu's own type rejected; evaluate `config.nixcpu.cores` to see which.
+    {
+      assertion = !cpuCeilingUnresolved;
+      message = ''
+        nixhost: an environment on this host declares `resources.cpu.quotaCores`, but
+        nixhost.resources.cpu.cores did not resolve. That option is a read-only MIRROR of
+        `config.nixcpu.cores` -- nixcpu not imported, imported with `cores` never set, or set to a
+        value nixcpu's own type rejected; evaluate `config.nixcpu.cores` to see which.
 
-          Same consequence as the RAM case above: the CPU oversubscription assertion divides
-          against physical cores, so with no core count every quota "fits". Set `nixcpu.cores`, or
-          drop the environment's CPU quota.
-        '';
-      }
+        Same consequence as the RAM case above: the CPU oversubscription assertion divides
+        against physical cores, so with no core count every quota "fits". Set `nixcpu.cores`, or
+        drop the environment's CPU quota.
+      '';
+    }
 
-      {
-        assertion = !archUnresolved;
-        message = ''
-          nixhost.resources.cpu.microarch = "${toString cfg.resources.cpu.microarch}" is declared,
-          but nixhost.resources.cpu.arch did not resolve -- and the microarch check above is a
-          comparison of the two, so it has nothing to compare and would report a clean result for a
-          host whose CPU facts were never cross-checked at all.
+    {
+      assertion = !archUnresolved;
+      message = ''
+        nixhost.resources.cpu.microarch = "${toString cfg.resources.cpu.microarch}" is declared,
+        but nixhost.resources.cpu.arch did not resolve -- and the microarch check above is a
+        comparison of the two, so it has nothing to compare and would report a clean result for a
+        host whose CPU facts were never cross-checked at all.
 
-          Both are mirrors of nixcpu, so this state means nixcpu carries a microarch without an arch
-          -- something nixcpu itself only refuses when `nixcpu.enable` is true, which is exactly why
-          the fact-only host needs this check. Set `nixcpu.arch`.
-        '';
-      }
+        Both are mirrors of nixcpu, so this state means nixcpu carries a microarch without an arch
+        -- something nixcpu itself only refuses when `nixcpu.enable` is true, which is exactly why
+        the fact-only host needs this check. Set `nixcpu.arch`.
+      '';
+    }
 
-      # ── THE OTHER HALF OF "EXACTLY ONE SPOT": a mirror declared on the host ─────────────────
-      #
-      # Not an assert-resolved check -- the opposite. Above, a fact that never arrived; here, a fact
-      # that arrived twice. See `overriddenMirrors` above for why this is asked eagerly rather than
-      # left to the read-time `readOnly` failure the module system would produce on its own.
-      {
-        assertion = overriddenMirrors == [ ];
-        message = ''
-          nixhost: ${toString (length overriddenMirrors)} level-1 resource(s) are declared on this
-          host, but every one of them is a read-only MIRROR of the domain that owns the fact:
+    # ── THE OTHER HALF OF "EXACTLY ONE SPOT": a mirror declared on the host ─────────────────
+    #
+    # Not an assert-resolved check -- the opposite. Above, a fact that never arrived; here, a fact
+    # that arrived twice. See `overriddenMirrors` above for why this is asked eagerly rather than
+    # left to the read-time `readOnly` failure the module system would produce on its own.
+    {
+      assertion = overriddenMirrors == [ ];
+      message = ''
+        nixhost: ${toString (length overriddenMirrors)} level-1 resource(s) are declared on this
+        host, but every one of them is a read-only MIRROR of the domain that owns the fact:
 
-          ${concatStringsSep "\n          " (map (m: "nixhost.${m.path} -> declare it at `${m.owner}` instead") overriddenMirrors)}
+        ${concatStringsSep "\n          " (
+          map (m: "nixhost.${m.path} -> declare it at `${m.owner}` instead") overriddenMirrors
+        )}
 
-          This is the one rule the level-1 half of this module exists to enforce: a hardware fact
-          lives at exactly ONE address. A second copy here would not be redundancy, it would be two
-          numbers that agree today and disagree the day the hardware changes, with nothing comparing
-          them. Move the value to the option named above -- nixhost will read it back at this path
-          unchanged.
-        '';
-      }
+        This is the one rule the level-1 half of this module exists to enforce: a hardware fact
+        lives at exactly ONE address. A second copy here would not be redundancy, it would be two
+        numbers that agree today and disagree the day the hardware changes, with nothing comparing
+        them. Move the value to the option named above -- nixhost will read it back at this path
+        unchanged.
+      '';
+    }
 
-      # The arithmetic this whole repo exists to make possible, now applied at EVERY level of the
-      # tree rather than only at the host: do the environments standing on a node claim more than
-      # that node itself has? A single sum against the host total would pass a container claiming
-      # 16 GiB inside a VM capped at 8 GiB, because the host has 128 GiB -- and that container is
-      # over-committed regardless of what the host has.
-      {
-        assertion = ramViolations == [ ];
-        message = ''
-          nixhost: RAM over-committed at ${toString (length ramViolations)} level(s) of the
-          environment tree:
+    # The arithmetic this whole repo exists to make possible, now applied at EVERY level of the
+    # tree rather than only at the host: do the environments standing on a node claim more than
+    # that node itself has? A single sum against the host total would pass a container claiming
+    # 16 GiB inside a VM capped at 8 GiB, because the host has 128 GiB -- and that container is
+    # over-committed regardless of what the host has.
+    {
+      assertion = ramViolations == [ ];
+      message = ''
+        nixhost: RAM over-committed at ${toString (length ramViolations)} level(s) of the
+        environment tree:
 
-          ${concatStringsSep "\n          " ramViolations}
+        ${concatStringsSep "\n          " ramViolations}
 
-          Each line compares one node's children against THAT NODE's own ceiling, not the host's
-          -- a guest cannot hand out more than it was given, however much the machine underneath
-          has. Environments with no declared `ram.limitMiB` are excluded from these sums (an
-          unlimited claim is not a bounded one to check), so the real oversubscription is at
-          least this large. Lower a claim, raise the parent's limit, or add RAM.
-        '';
-      }
+        Each line compares one node's children against THAT NODE's own ceiling, not the host's
+        -- a guest cannot hand out more than it was given, however much the machine underneath
+        has. Environments with no declared `ram.limitMiB` are excluded from these sums (an
+        unlimited claim is not a bounded one to check), so the real oversubscription is at
+        least this large. Lower a claim, raise the parent's limit, or add RAM.
+      '';
+    }
 
-      # Hard floors, same walk again. Separate from the cap check above because the two failures
-      # are not the same problem: exceeding a cap over-allocates memory the kernel can reclaim or
-      # throttle its way out of, while over-promising `memory.min` is a guarantee it cannot
-      # partially honour and resolves by killing something.
-      {
-        assertion = hardReserveViolations == [ ];
-        message = ''
-          nixhost: RAM hard-reserved beyond capacity at ${toString (length hardReserveViolations)} level(s)
-          of the environment tree:
+    # Hard floors, same walk again. Separate from the cap check above because the two failures
+    # are not the same problem: exceeding a cap over-allocates memory the kernel can reclaim or
+    # throttle its way out of, while over-promising `memory.min` is a guarantee it cannot
+    # partially honour and resolves by killing something.
+    {
+      assertion = hardReserveViolations == [ ];
+      message = ''
+        nixhost: RAM hard-reserved beyond capacity at ${toString (length hardReserveViolations)} level(s)
+        of the environment tree:
 
-          ${concatStringsSep "\n          " hardReserveViolations}
+        ${concatStringsSep "\n          " hardReserveViolations}
 
-          `hardReserveMiB` renders to `memory.min`: memory the kernel must NEVER reclaim from that
-          environment. Two siblings each guaranteed more than exists between them is a promise one
-          of them will not receive, and the kernel does not resolve that by sharing -- it OOMs.
+        `hardReserveMiB` renders to `memory.min`: memory the kernel must NEVER reclaim from that
+        environment. Two siblings each guaranteed more than exists between them is a promise one
+        of them will not receive, and the kernel does not resolve that by sharing -- it OOMs.
 
-          Unlike `limitMiB`, a null reservation is simply zero here rather than "unlimited": an
-          environment that reserves nothing takes nothing off the table, so these sums are complete
-          rather than a lower bound. Lower a reservation, or move it to `reserveMiB` if what was
-          meant is "prefer to keep this" rather than "never take this".
-        '';
-      }
+        Unlike `limitMiB`, a null reservation is simply zero here rather than "unlimited": an
+        environment that reserves nothing takes nothing off the table, so these sums are complete
+        rather than a lower bound. Lower a reservation, or move it to `reserveMiB` if what was
+        meant is "prefer to keep this" rather than "never take this".
+      '';
+    }
 
-      # A single environment contradicting ITSELF, which neither sum above can see: both look
-      # across siblings, and these are all one node's own fields disagreeing.
-      {
-        assertion = incoherentFloors == [ ];
-        message = ''
-          nixhost: ${toString (length incoherentFloors)} environment(s) declare a floor that
-          contradicts their own other values:
+    # A single environment contradicting ITSELF, which neither sum above can see: both look
+    # across siblings, and these are all one node's own fields disagreeing.
+    {
+      assertion = incoherentFloors == [ ];
+      message = ''
+        nixhost: ${toString (length incoherentFloors)} environment(s) declare a floor that
+        contradicts their own other values:
 
-          ${concatStringsSep "\n          " incoherentFloors}
+        ${concatStringsSep "\n          " incoherentFloors}
 
-          These are not oversubscription -- no sibling is involved. Each is one environment whose
-          own three RAM numbers cannot all be true at once, which is the shape a host declaration
-          copy-pasted from a differently-sized machine produces when one of the three was updated
-          and the others were not.
-        '';
-      }
+        These are not oversubscription -- no sibling is involved. Each is one environment whose
+        own three RAM numbers cannot all be true at once, which is the shape a host declaration
+        copy-pasted from a differently-sized machine produces when one of the three was updated
+        and the others were not.
+      '';
+    }
 
-      # Same walk, CPU cores -- never threads. See `resources.cpu.threads`'s own description for
-      # why summing against threads would silently permit real oversubscription.
-      {
-        assertion = cpuViolations == [ ];
-        message = ''
-          nixhost: CPU over-committed at ${toString (length cpuViolations)} level(s) of the
-          environment tree:
+    # Same walk, CPU cores -- never threads. See `resources.cpu.threads`'s own description for
+    # why summing against threads would silently permit real oversubscription.
+    {
+      assertion = cpuViolations == [ ];
+      message = ''
+        nixhost: CPU over-committed at ${toString (length cpuViolations)} level(s) of the
+        environment tree:
 
-          ${concatStringsSep "\n          " cpuViolations}
+        ${concatStringsSep "\n          " cpuViolations}
 
-          Checked against physical CORES at the host and against a nested environment's own
-          `cpu.quotaCores` below it, deliberately never the higher `threads` figure -- SMT adds
-          schedulable slots, not execution capacity, so quoting against threads over-commits by
-          up to 2x while looking fine. Environments with no declared quota are excluded.
-        '';
-      }
-    ]
-    # One assertion per GPU device that more than one environment claims where at least one
-    # claim is "exclusive" -- see `gpuConflicts`' own definition above for the exact rule.
-    ++ mapAttrsToList
-      (gpuName: claims: {
-        assertion = false;
-        message = ''
-          nixhost.environments: GPU "${gpuName}" is claimed by more than one environment, and at
-          least one claim is "exclusive": ${concatStringsSep ", " (map (c: "${c.env}=${c.access}") claims)}.
-          An exclusive claim next to ANY other claim on the same device -- including a second
-          exclusive claim -- is a conflict this module refuses to resolve by precedence: whichever
-          environment actually loses that race at runtime does so silently, discovered only when
-          its workload behaves as if the device were never there. Change every claim but one to
-          "none", or reduce every remaining claim to "shared" if genuine co-residency is intended.
-        '';
-      })
-      gpuConflicts;
+        Checked against physical CORES at the host and against a nested environment's own
+        `cpu.quotaCores` below it, deliberately never the higher `threads` figure -- SMT adds
+        schedulable slots, not execution capacity, so quoting against threads over-commits by
+        up to 2x while looking fine. Environments with no declared quota are excluded.
+      '';
+    }
+  ]
+  # One assertion per GPU device that more than one environment claims where at least one
+  # claim is "exclusive" -- see `gpuConflicts`' own definition above for the exact rule.
+  ++ mapAttrsToList (gpuName: claims: {
+    assertion = false;
+    message = ''
+      nixhost.environments: GPU "${gpuName}" is claimed by more than one environment, and at
+      least one claim is "exclusive": ${concatStringsSep ", " (map (c: "${c.env}=${c.access}") claims)}.
+      An exclusive claim next to ANY other claim on the same device -- including a second
+      exclusive claim -- is a conflict this module refuses to resolve by precedence: whichever
+      environment actually loses that race at runtime does so silently, discovered only when
+      its workload behaves as if the device were never there. Change every claim but one to
+      "none", or reduce every remaining claim to "shared" if genuine co-residency is intended.
+    '';
+  }) gpuConflicts;
 
   # No GPU device-completeness assertion here, deliberately: `resources.gpu` is an opaque mirror of
   # `nixgpu.stableDevicePaths.devices`, which declares `vendor`/`pciId`/`vramMiB` as required and
@@ -1313,4 +1468,3 @@ in
   # of that check here would fail this repo's build the day nixgpu renames or adds a field to a
   # table it does not own -- see `resources.gpu`'s own description.
 }
-

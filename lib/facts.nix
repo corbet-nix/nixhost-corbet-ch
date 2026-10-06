@@ -78,9 +78,9 @@ let
   # reading a fact that genuinely IS there. The `throw` is the `default` argument: if any segment
   # of `path` is missing, this is what comes back, UNFORCED -- so it is `builtins.tryEval` below
   # that actually triggers and catches it, never the `attrByPath` call itself.
-  attemptLeaf = path: namespaceValue:
-    builtins.tryEval
-      (lib.attrByPath path (throw "lib.probeFact: leaf did not resolve") namespaceValue);
+  attemptLeaf =
+    path: namespaceValue:
+    builtins.tryEval (lib.attrByPath path (throw "lib.probeFact: leaf did not resolve") namespaceValue);
 
   normalisePath = path: if builtins.isList path then path else lib.splitString "." path;
 
@@ -161,11 +161,12 @@ rec {
   # make available, for a caller that wants to report or count them rather than only render a
   # message.
   probeFact =
-    { config
-    , namespace
-    , path
-    , fallback
-    , mode ? "warn"
+    {
+      config,
+      namespace,
+      path,
+      fallback,
+      mode ? "warn",
     }:
     assert lib.assertMsg (mode == "warn" || mode == "assert")
       "lib.probeFact: mode must be \"warn\" or \"assert\", got ${builtins.toJSON mode} -- a third, silently-ignored mode would be this same defect class one layer up.";
@@ -199,9 +200,12 @@ rec {
       resolved = composed && attempt.success;
 
       state =
-        if !composed then "absent"
-        else if resolved then "resolved"
-        else "unresolved";
+        if !composed then
+          "absent"
+        else if resolved then
+          "resolved"
+        else
+          "unresolved";
 
       value = if resolved then attempt.value else fallback;
 
@@ -209,8 +213,10 @@ rec {
       # unresolved fact must never itself become the thing that fails a build over a rendering
       # problem, so this degrades to a plain placeholder rather than propagating a throw.
       fallbackRendered =
-        let attempt' = builtins.tryEval (lib.generators.toPretty { } fallback);
-        in if attempt'.success then attempt'.value else "<a value this probe cannot render>";
+        let
+          attempt' = builtins.tryEval (lib.generators.toPretty { } fallback);
+        in
+        if attempt'.success then attempt'.value else "<a value this probe cannot render>";
 
       message = ''
         ${optionPath} did not resolve, even though the `${ownerDotted}` namespace IS composed on

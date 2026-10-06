@@ -12,7 +12,10 @@
 #              BOTH directions (fires when violated, silent when satisfied) -- a study measuring
 #              cost is worthless if it never checks the thing it costs to compute is also
 #              correct.
-{ n, collide ? null }:
+{
+  n,
+  collide ? null,
+}:
 let
   range = builtins.genList (i: i) n;
 
