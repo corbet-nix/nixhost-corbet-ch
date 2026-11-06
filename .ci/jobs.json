@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "generator": "ccid render v1",
-  "tool_revision": "10a28f64c3bb63dfade833dd219cba0f504c9345",
-  "manifest_sha256": "50038be6bab0b0af9442634f9687f060ebc8736562fbb768e112549086b8e867",
+  "tool_revision": "",
+  "manifest_sha256": "8d5b47bb969a2855fa7f7c9c6dd9edc8b0eceba83f630837eb7be48b2be75c13",
   "jobs": {
     "linux-arm64": {
       "job": "linux-arm64",
