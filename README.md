@@ -1,390 +1,123 @@
 # nixhost
 
-**One host, addressed as a path — and the one arithmetic question nothing in this family could
-answer before this repo existed: does what stands on a machine actually fit on it?**
+`nixhost` is the namespace-root repository of the `nix*` fleet. It gives one machine a single
+declared name (`nixhost.name`) and exposes every hardware fact about it at one address under
+`nixhost.resources`, then declares the environments that stand on that machine (a k3s node, a VM,
+a podman container, an LXC container, or a native workload) and checks whether the resources those
+environments claim fit inside what the machine actually has. It is pure typed data and assertions:
+no packages, no systemd units, no `pkgs` argument, nothing that runs.
 
-## What nixhost is
+The hardware facts themselves belong to the repositories that own them. `nixhost` mirrors those
+facts read-only through `lib.probeFact`, and adds the over-subscription arithmetic that no
+single-domain repository performs.
 
-Every hardware and software fact about a machine ends up spelled somewhere: a CPU core count in
-a BIOS screenshot nobody re-reads, a RAM total in whoever provisioned the box's memory, a GPU's
-PCI ID in a udev rule three repos over. None of it is reachable as one thing, and nothing
-compares a claim against a total — a k3s node can be handed a RAM ceiling bigger than the box
-actually has, and the only place that surfaces is an OOM kill at 3 a.m., not a build failure at
-declaration time.
+## Naming
 
-`nixhost` is the fix: one host, one `nixhost.name`, and everything true about it reachable as a
-path rooted there —
+`nixhost.name` is treated as the first segment of every fact the module can state about a machine.
+The module's own notes use that conceptual spelling:
 
 ```
-fileserver.storage.disks.pool0
-fileserver.gpu.gpu0                     # bare metal: the host's own inventory
-fileserver.k3s.gpu.gpu0                 # a k3s environment's stance on the SAME card
-fileserver.vm.container.gpu.gpu0        # and deeper -- a container inside a VM
-workstation.cpu.microarch
+host-a.cpu.cores
+host-a.storage.disks.disk0
+host-a.gpu.gpu0
+host-a.k3s.gpu.gpu0
 ```
 
-— plus the arithmetic that makes those paths worth having: this module sums what every
-environment standing on a host claims, checks it against what the host actually has, and
-refuses to evaluate if the claims don't fit.
+The real option paths are under `nixhost.*` and are listed in the tables below.
 
-## Level 1 is a mirror. Nothing here declares a hardware fact.
+## Flake outputs
 
-**If you want to know what CPU a host has, that lives in exactly one spot — and it is not this
-repo.** Every option under `resources` is `readOnly`, and its default is a defensive read of the
-repository that owns the fact:
-
-| `nixhost.resources.…` | mirrors | owner |
-|---|---|---|
-| `cpu.{arch,microarch,cores,threads,coreTypes,scheduler}` | `config.nixcpu.*` | [nixcpu](https://github.com/corbet-nix/nixcpu-corbet-ch) |
-| `ram.totalMiB` | `config.nixram.hardware.totalMiB` | [nixram](https://github.com/corbet-nix/nixram-corbet-ch) |
-| `gpu` | `config.nixgpu.stableDevicePaths.devices` | [nixgpu](https://github.com/corbet-nix/nixgpu-corbet-ch) |
-| `net` | `config.nixnet.interfaces` | [nixnet](https://github.com/corbet-nix/nixnet-corbet-ch) |
-| `storage.disks` | `config.nixstorage.disks` | [nixstorage](https://github.com/corbet-nix/nixstorage-corbet-ch) |
-
-The read is `config.<domain>.<path> or <empty>` — **never a flake input on the domain**. That's
-load-bearing in both directions: a domain repo has to stay usable by someone who has never heard of
-nixhost, so the dependency can only point this way; and a host has to be able to import nixhost
-while owning only some of those domains, so an absent domain resolves to `null`/`{ }` rather than
-erroring.
-
-There's a wrinkle worth knowing about, because a bare `or` gets it wrong: `or` tests whether an
-attribute *path* exists, and a declared option's path exists the moment its module is imported —
-definition or not. So for a field the owner requires (`nixcpu.cores` has no default), `or` hands back
-the module system's own throwing thunk rather than the fallback, and a bare `or` cannot tell that
-apart from a domain that was simply never imported. Both mirrors' defaults read through
-[`lib.probeFact`](#the-cross-namespace-half-libprobefact) instead, which tells the two apart:
-"the domain isn't imported at all" stays completely silent (there is no fact to mirror, and nothing
-here can say there should be one), while "the domain is imported but this exact leaf didn't resolve" —
-a rename, a value the owner rejected, or a required field genuinely never given a value — is
-reported, by default as a `config.warnings` entry naming the option, the namespace, and the
-fallback actually in use. Neither case is left to a hand-written assertion in this module anymore.
-
-Setting one of these on a host is a build failure naming the owner to use instead, not an override —
-a second copy of a fact wouldn't be redundancy, it would be two numbers that agree today and
-disagree the day the hardware changes, with nothing comparing them.
-
-### …and why some of those mirrors carry an assertion the others don't
-
-`cpu.cores` and `ram.totalMiB` aren't only facts here, they're the **ceilings the oversubscription
-arithmetic divides against**. An empty disk table or an empty GPU inventory is a legitimate state; a
-missing core count is not — every comparison against it is vacuously true, so the check reports
-success while checking nothing. That's strictly worse than the required option it replaced, and
-worse in the invisible direction: no message, no warning, a green build.
-
-So a mirrored ceiling is **mirror + assert-resolved**: `readOnly`, a defensive default, *and* an
-assertion that fires whenever something actually depends on the ceiling and it didn't resolve.
-"Depends on it" is never restated as its own predicate — it's `claimed > 0`, computed by the very
-fold that would otherwise have divided against the missing number, so the guard can't drift out of
-step with the arithmetic it guards. A host that claims nothing is never asked for a ceiling.
-
-`cpu.arch` gets the same treatment for the same reason, one step removed: it isn't a ceiling, but the
-microarch-vs-arch cross-check divides a claim by it in spirit — with no `arch`, that check silently
-compares nothing. Every other mirror (`threads`, `microarch`, `coreTypes`, `scheduler`, `gpu`, `net`,
-`storage.disks`) carries no *assertion*, because no arithmetic here divides against it, so a domain
-that was never composed at all disables nothing and `null`/`{ }` is a truthful, silent answer. That
-is not the same as carrying no report at all, though: each of these still runs through
-`lib.probeFact`, so a domain that genuinely **is** composed but whose fact renamed, was rejected, or
-was never given a value it requires (`nixcpu.threads`, in particular — see the module's own header)
-still surfaces as a `config.warnings` entry. Non-fatal, but no longer invisible either.
-
-## The model
-
-```nix
-# LEVEL 1 — the machine itself, stated at each fact's OWNER. nixhost mirrors all of it,
-# read-only: none of these values is settable under `nixhost.resources`.
-nixcpu = {
-  arch      = "x86_64";                         # x86_64 | aarch64
-  microarch = "x86_64-v3";                      # cross-checked against arch, below
-  cores     = 16;  threads = 32;
-  scheduler = "bore";
-};
-nixram.hardware.totalMiB = 128 * 1024;
-nixgpu.stableDevicePaths.devices.gpu0 = { vendor = "amd"; pciId = "0x1002"; vramMiB = 16384; };
-nixnet.interfaces.lan0 = { mac = "aa:bb:cc:dd:ee:ff"; addresses.lan = "192.168.1.10"; };
-# nixstorage.disks.pool0 = { device = "/dev/disk/by-id/..."; };
-
-nixhost = {
-  name = "fileserver";                          # REQUIRED, no default — the namespace root
-
-  stance = {
-    backend  = "nixos";                         # nixos | system-manager | nix-darwin
-    flavour  = "appliance";                     # free-form, example only — your own tag
-    provider = "metal";                         # free-form, example only — metal | lxc | gce | ...
-    class    = "standard";                      # capability tier, free-form. FACT ONLY —
-    role     = "proxy";                         # what it's for, free-form.    nothing here
-                                                #   derives from either; see below.
-  };
-
-  # Read back out of the mirrors above, at this host's own namespace root:
-  #   fileserver.cpu.cores == 16, fileserver.gpu.gpu0.vramMiB == 16384, ...
-
-  # LEVEL 2 — environments standing on this host. Each is a PROJECTION of level 1, never
-  # the same object: k3s genuinely sees a constrained view and may be denied a device entirely.
-  environments.cluster-node = {
-    kind = "k3s";
-    resources = {
-      ram.limitMiB   = 100 * 1024;              # checked: sum across environments ≤ ram.totalMiB
-      cpu.quotaCores = 10;                      # checked: sum across environments ≤ cpu.cores
-      gpu.gpu0.access = "shared";                # none | shared | exclusive
-    };
-  };
-};
-```
-
-## The path is as long as the nesting is deep
-
-`environments` is recursive, because that is what the namespace already describes. Bare metal is
-`host.gpu.gpu0`. A container inside a VM is `host.vm.container.gpu.gpu0`. Nothing about the second
-is exotic — a VM that runs containers is the ordinary case — so capping the model at one level
-would make it unable to state the common thing:
-
-```nix
-nixhost.environments.vm1 = {
-  kind = "vm";
-  resources.ram.limitMiB = 32768;
-
-  environments.pod1 = {                       # a container inside that VM
-    kind = "podman";
-    resources.ram.limitMiB = 8192;
-
-    environments.inner = {                    # and inside that
-      kind = "lxc";
-      resources.ram.limitMiB = 2048;
-    };
-  };
-};
-```
-
-**Every envelope is checked against its immediate parent, never against the host.** A container
-claiming 16 GiB inside a VM capped at 8 GiB is over-committed even on a 128 GiB machine — a guest
-cannot hand out more than it was given. A flat sum against the host total would call that fine,
-which is why the check is a walk and the violation names the node: `host.vm1.pod1: its
-environments claim 16384 MiB, but host.vm1.pod1 has 8192 MiB`.
-
-**GPU names stay host-scoped at every depth.** `host.vm.container.gpu.rx6800` is physically the
-same card as `host.gpu.rx6800` — passthrough does not mint a new device — so the conflict check
-flattens claims across the whole tree. A VM claiming a card `exclusive` while a container three
-levels down claims it `shared` is one piece of silicon with two contradictory promises, and only
-a full-tree flatten sees it.
-
-How it is implemented, since it looks like it should not work: the submodule type is `let`-bound
-and refers to *itself*. Nix's laziness is what makes that terminate — an option's `type` is only
-forced when something actually reads that deep.
-
-## Why a graph, not a tree
-
-A tree would put `gpu` under exactly one parent. Real hardware doesn't cooperate: one physical
-card is consumed by bare-metal apps running directly on the host AND by whatever pods a k3s
-environment standing on that SAME host schedules onto it. `fileserver.gpu.gpu0` and
-`fileserver.k3s.gpu.gpu0` are two different paths into one card, and `environments.<name>.
-resources.gpu.<name>` deliberately shares its key with `resources.gpu.<name>` rather than each
-environment inventing its own private device namespace — two environments claiming the
-identically-named device really are contending for one piece of silicon, and the exclusive/
-shared conflict check below only means anything because the name is shared, not merely similar.
-
-Cross-host reads are the other reason it's a graph: `workstation` may reference `fileserver.
-storage.luksHeaders`, and the transport — SSH, a shared flake output, a rendered registry — is
-an implementation detail this repo has no opinion about. A tree has no notion of an edge that
-crosses from one root to another; a graph's whole point is that it does.
-
-## The arithmetic nothing else does today
-
-Eight checks, each proven in `checks/` to fire when violated and stay silent when satisfied —
-never one without the other, since an assertion test that cannot fail is worthless:
-
-- **RAM oversubscription** — the sum of every environment's own `resources.ram.limitMiB`
-  (environments with no declared limit are excluded, not treated as claiming zero) must not
-  exceed `resources.ram.totalMiB`.
-- **CPU oversubscription** — the same sum, in CORES, checked against `resources.cpu.cores` —
-  deliberately never `resources.cpu.threads`. SMT does not manufacture real execution capacity;
-  a claim that fits comfortably under a 32-thread count is still oversubscribed on a 16-core box.
-- **GPU exclusivity conflicts** — a device claimed `"exclusive"` by one environment while any
-  other environment claims it at all (`"shared"` or a second `"exclusive"`) is an ERROR, never a
-  precedence puzzle resolved by whichever pod scheduled first.
-- **Microarch vs. arch** — an x86_64 psABI level (`x86_64-v3`) declared while `arch = "aarch64"`,
-  or the mirror-image ARM-family string declared on an `x86_64` host, fails the build. Both
-  fields type-check as plain strings on their own; nothing but this cross-check would ever catch
-  a value surviving a copy-paste from one host's config to another's. It is *not* redundant with
-  nixcpu's own arch/microarch assertion: that one lives behind `nixcpu.enable`, while the facts
-  resolve regardless, so a host that states them purely for something else to read is checked here
-  and nowhere else.
-- **Resolved RAM ceiling** — an environment declaring `ram.limitMiB` on a host whose
-  `ram.totalMiB` never resolved fails the build. The failure this prevents is the *green* one: an
-  oversubscription check comparing claims against nothing.
-- **Resolved CPU ceiling** — the same, for `cpu.quotaCores` against `cpu.cores`.
-- **Resolved arch** — a host with a `cpu.microarch` and no `cpu.arch` fails, because the
-  microarch-vs-arch cross-check is a comparison of the two and would otherwise be vacuously true.
-- **No second copy of a mirrored fact** — a level-1 resource declared on the host, rather than at
-  the domain that owns it, fails the build with a message naming the option to use instead.
-
-The last four are what makes level 1's move from hand-declared options to mirrors safe. Trading a
-loud "declare this" for a quiet "guard disabled" would have been a strictly worse repo, so each
-guard is proven both ways: the checks include a host with a RAM claim and no nixram (must fail) and
-a host with environments that claim nothing and no domain modules at all (must build).
-
-## What it refuses to own
-
-- **Any hardware fact.** Not one of them: every level-1 resource is a read-only mirror of the
-  domain that owns it (see the table above), and nixhost adds no flake input on any of those repos
-  to get one. A GPU exists here as whatever [nixgpu](https://github.com/corbet-nix/nixgpu-corbet-ch)'s
-  own inventory says it is — mirrored *opaquely*, because the shape of a device is nixgpu's to
-  define and revise, and this module reads nothing inside an entry but its name. A disk exists here
-  as [nixstorage](https://github.com/corbet-nix/nixstorage-corbet-ch)'s own table, same idiom,
-  same reason.
-- **How any domain works.** nixgpu decides the scheduling mechanism that actually shares a card;
-  nixstorage decides a disk's filesystem shape; nixram decides what a memory level implies for
-  zram. This module knows the quantities and none of the mechanisms.
-- **Policy.** Which services actually run on a host is that host's own configuration's business.
-  `environments.<name>` says a k3s node exists and how much of the host it may claim, never
-  which pods it runs.
-- **Derived config.** The moment a fact declared here turns into a tuning value — a cgroup
-  weight, a nice level, a kernel parameter computed from `cpu.microarch` — this stops being a
-  one-way fact table and becomes a policy engine with an opinion. Enums and quantities go in;
-  nothing computed from them is allowed to live here.
-
-  `stance.class` and `stance.role` are where this bites hardest, because they are the two fields
-  a consumer most wants to branch on. They are declared here and derived *nowhere* here: the
-  domain that owns the knob owns the derivation. A memory subsystem decides what a capability
-  tier implies for swap sizing; a storage domain decides what it implies for a scrub cadence.
-  Declaring them once is what stops each of those domains growing its own per-host table that
-  drifts silently, because nothing compares them.
-
-## The cross-host half: `lib.assertHosts`
-
-Everything the module does validates ONE host against itself. `lib.assertHosts` — a plain
-function, not a module — validates hosts against each other, because **per-host validity is not
-validity across hosts**: two hosts can each be correct by every assertion either one is able to make
-about itself while both claim the same physical disk by-id. Both builds pass. Both hosts then
-write that disk. No module can catch it, because from inside either host nothing is wrong.
-
-It implements only the checks no module can make — one fact, two claimants — and nothing the
-module already does:
-
-| check | consequence it prevents |
+| Output | What it is |
 |---|---|
-| `disk-claimed-once` | two hosts writing one physical disk |
-| `lan-address-unique` | a silently unreachable service |
-| `overlay-address-unique` | traffic routed to whichever peer the coordinator saw last |
+| `nixosModules.nixhost`, `nixosModules.default` | `modules/nixhost.nix`, for a NixOS configuration. |
+| `systemManagerModules.nixhost`, `systemManagerModules.default` | The same file, for `system-manager`. |
+| `homeManagerModules.nixhost`, `homeManagerModules.default` | The same file, for a home-manager user session. |
+| `darwinModules.nixhost`, `darwinModules.default` | The same file, offered for nix-darwin. No nix-darwin input or check is present in this repository. |
+| `lib.assertHosts` | Cross-host checks over plain data; see below. |
+| `lib.probeFact`, `lib.collectProbes` | Cross-namespace fact probing; see below. |
+| `checks.<system>.eval-tests` | The evaluation-time test suite, for `x86_64-linux` and `aarch64-linux`. |
+| `formatter.<system>` | `nixfmt-rfc-style`. |
 
-It takes **plain data**, never evaluated configurations, and `studies/eval-cost/` measured why:
-reading every host's facts through the module system is the one read shape that goes nonlinear,
-putting a 100-host cross-host assertion at roughly 2.6 hours against ~0.05 s for the same
-assertion over plain data. Every field in the tree is optional, so a partially-described host
-produces zero violations rather than an error — a cross-host check that crashes on an incomplete host
-cannot be adopted one host at a time.
+The module file takes no `pkgs` argument and references no platform-specific option, so the same
+file is exported under all four module attributes. Only NixOS and system-manager are exercised by
+the backend-parity checks.
 
-## The cross-namespace half: `lib.probeFact`
+## Options
 
-A defensive `config.<domain>.<path> or <fallback>` read — the idiom every level-1 mirror above uses,
-and the one every sibling repo in this family has independently hand-rolled at least once — conflates
-three states that are not one state:
+All options live under `nixhost`. Sources: `modules/nixhost/identity.nix`,
+`modules/nixhost/resources.nix`, and `modules/nixhost/environments.nix`.
 
-| state | meaning | reported as |
-|---|---|---|
-| **absent** | the sibling domain is not composed on this host at all | nothing — silent, always |
-| **resolved** | it *is* composed, and the fact genuinely resolves (including to a value that happens to equal the fallback) | nothing — silent, always |
-| **unresolved** | it *is* composed, but this exact leaf moved, was renamed, was rejected by its own type, or was required and never given a value | a message, by default |
+### Identity
 
-A bare `or` cannot tell **unresolved** apart from **absent** — both land on the identical fallback
-with no trace of which happened — and that is not a hypothetical gap: it is what cost this family
-real weeks of dead features when a mirrored option moved underneath a defensive reader elsewhere in
-this repo family, and it was caught live again the same week this mechanism was built. `lib.probeFact`
-is the fix, built once so other repos stop reinventing it:
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixhost.name` | `types.str` | required, no default | Namespace root; the name this host is addressed by. |
+| `nixhost.stance.backend` | `types.enum [ "nixos" "system-manager" "nix-darwin" ]` | required, no default | Which backend loaded this module on this host. |
+| `nixhost.stance.flavour` | `types.nullOr types.str` | `null` | Free-form appliance/distribution layer above the backend. |
+| `nixhost.stance.provider` | `types.nullOr types.str` | `null` | Free-form description of where the host runs (bare metal, container, cloud VM). |
+| `nixhost.stance.class` | `types.nullOr types.str` | `null` | Free-form capability tier of the host. A fact only; nothing is derived from it here. |
+| `nixhost.stance.role` | `types.nullOr types.str` | `null` | Free-form statement of what the host is for. A fact only. |
 
-```nix
-{ config, lib, ... }:
-let
-  probe = lib.probeFact {
-    inherit config;
-    namespace = "nixcpu";        # the ONE top-level attribute that means "the sibling is composed"
-    path = [ "hardware" "totalMiB" ]; # or the dotted string "hardware.totalMiB" -- both normalise the same
-    fallback = null;             # substituted for "absent" and "unresolved"; never inspected to
-                                  # decide which state occurred
-    # mode = "warn";             # default -- renders into `.warnings`, meant for `config.warnings`
-    # mode = "assert";           # opt in for a load-bearing read -- renders into `.assertions`,
-                                  # shaped for `config.assertions`, and produces nothing in `.warnings`
-  };
-in {
-  options.mymodule.ramTotal = lib.mkOption {
-    type = lib.types.nullOr lib.types.ints.positive;
-    readOnly = true;
-    default = probe.value;                # the resolved value, or `fallback`
-  };
+### Level-1 resources
 
-  config.warnings = probe.warnings;       # [] unless state == "unresolved" and mode == "warn"
-  config.assertions = probe.assertions;   # [] unless state == "unresolved" and mode == "assert"
-}
-```
+Every option in this table is `readOnly = true`: it is a mirror of a fact owned by another
+repository, and setting it on a host is a build failure. The default is read through
+`lib.probeFact`; an absent owner yields `null` (scalars) or `{ }` (tables).
 
-Mirroring several facts at once (this module's own dozen-odd level-1 mirrors, for instance) folds
-every probe through `lib.collectProbes`, rather than writing that fold at every call site:
+| Option | Type | Default | Mirrors |
+|---|---|---|---|
+| `nixhost.resources.cpu.arch` | `types.nullOr types.str` | mirror; `null` when unresolved | `config.nixcpu.arch` |
+| `nixhost.resources.cpu.microarch` | `types.nullOr types.str` | mirror; `null` when unresolved | `config.nixcpu.microarch` |
+| `nixhost.resources.cpu.cores` | `types.nullOr types.ints.positive` | mirror; `null` when unresolved | `config.nixcpu.cores` |
+| `nixhost.resources.cpu.threads` | `types.nullOr types.ints.positive` | mirror; `null` when unresolved | `config.nixcpu.threads` |
+| `nixhost.resources.cpu.coreTypes` | `types.nullOr types.attrs` | mirror; `null` when unresolved | `config.nixcpu.coreTypes` |
+| `nixhost.resources.cpu.scheduler` | `types.nullOr types.str` | mirror; `null` when unresolved | `config.nixcpu.scheduler` |
+| `nixhost.resources.ram.totalMiB` | `types.nullOr types.ints.positive` | mirror; `null` when unresolved | `config.nixram.hardware.totalMiB` |
+| `nixhost.resources.gpu` | `types.attrs` | mirror; `{ }` when unresolved | `config.nixgpu.stableDevicePaths.devices` |
+| `nixhost.resources.audio` | `types.attrs` | mirror; `{ }` when unresolved | `config.nixaudio.fabric.catalogue` |
+| `nixhost.resources.storage.disks` | `types.attrs` | mirror; `{ }` when unresolved | `config.nixstorage.disks` |
+| `nixhost.resources.net` | `types.attrs` | mirror; `{ }` when unresolved | `config.nixnet.interfaces` |
 
-```nix
-config.warnings = (lib.collectProbes [ probeA probeB probeC ]).warnings;
-```
+### Environments
 
-Like `assertHosts`, it is a **plain function**, not a module: it forces nothing NixOS-specific, and
-answering "absent" costs nothing — it never opens the namespace at all, proven in `checks/facts.nix`
-against a namespace whose own value would throw if it were ever forced, and again in
-`checks/facts-integration.nix` against a real NixOS config whose *unrelated* module has a genuinely
-failing assertion, to show that probing an absent namespace never goes anywhere near a system build.
-See `lib/facts.nix`'s own header for the two evaluation traps (`tryEval` not catching an `or`
-fallback, and `or null` not catching a mandatory-unset option) a hand-rolled version keeps falling
-into, and `checks/default.nix`'s `fact-wiring/*` group for this exact mechanism proven end to end
-against this module's own real mirrors, including a genuine renamed option.
+`nixhost.environments` is an attribute set of environment submodules keyed by the environment's
+name. Each environment's `resources` block is an independent claim checked against the resources
+of the node it stands on.
 
-## Three backends, one file
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixhost.environments` | `types.attrsOf submodule` | `{ }` | The environments standing on this host. |
+| `nixhost.environments.<name>.kind` | `types.enum [ "k3s" "vm" "podman" "lxc" "native" ]` | required, no default | What kind of environment this is. |
+| `nixhost.environments.<name>.resources.ram.limitMiB` | `types.nullOr types.ints.positive` | `null` | Hard RAM ceiling claimed by this environment; `null` means no enforced limit. |
+| `nixhost.environments.<name>.resources.ram.reserveMiB` | `types.nullOr types.ints.positive` | `null` | Soft RAM floor (renders to `memory.low`); not summed against the parent ceiling. |
+| `nixhost.environments.<name>.resources.ram.hardReserveMiB` | `types.nullOr types.ints.positive` | `null` | Hard RAM floor (renders to `memory.min`); summed strictly against the parent ceiling. |
+| `nixhost.environments.<name>.resources.cpu.quotaCores` | `types.nullOr (int or float, > 0)` | `null` | CPU ceiling claimed by this environment, in cores; fractional values allowed. |
+| `nixhost.environments.<name>.resources.gpu` | `types.attrsOf submodule` | `{ }` | This environment's stance on zero or more host GPUs, keyed by the GPU inventory names. |
+| `nixhost.environments.<name>.resources.gpu.<gpuName>.access` | `types.enum [ "none" "shared" "exclusive" ]` | `"none"` | What this environment may do with the identically named device. |
+| `nixhost.environments.<name>.environments` | `types.attrsOf submodule` | `{ }` | Environments standing on this environment (the type is recursive). |
 
-`nixosModules.nixhost`, `systemManagerModules.nixhost`, and `darwinModules.nixhost` all point at
-the exact same file, unchanged. That's possible because the module only ever touches `options`
-and `config.assertions` — primitives every module system built on `lib.evalModules` shares —
-and never `pkgs`, `systemd`, or any NixOS-only integration. A Mac under nix-darwin has just as
-real a CPU arch, RAM total, and set of environments standing on it as a bare-metal NixOS server
-does, and none of that is a NixOS-specific concept — the same reasoning
-[nixiam](https://github.com/corbet-nix/nixiam-corbet-ch)'s own `modules/posix.nix` already
-established for a cross-host identity table. See `checks/default.nix`'s backend-parity tests for
-the CI proof covering NixOS and system-manager; the `nix-darwin` alias itself is offered on the
-strength of the same reasoning but is not yet backed by a check — see
-[`experiments/README.md`](experiments/README.md#001--is-darwinmodulesnixhost-actually-usable-or-just-a-plausible-looking-alias).
-
-## Usage
+## Minimal usage
 
 ```nix
 {
   inputs.nixhost.url = "git+https://git.corbet.ch/corbet-nix/nixhost-corbet-ch.git?allRefs=1";
+  # The repositories that own the hardware facts are separate inputs; nixhost takes no flake
+  # input on any of them.
 
-  # nixhost itself depends on none of these -- they are the owners of the facts it mirrors, and a
-  # host brings in whichever of them it actually has facts for.
-  inputs.nixcpu.url = "git+https://git.corbet.ch/corbet-nix/nixcpu-corbet-ch.git?allRefs=1";
-  inputs.nixram.url = "git+https://git.corbet.ch/corbet-nix/nixram-corbet-ch.git?allRefs=1";
-  inputs.nixgpu.url = "git+https://git.corbet.ch/corbet-nix/nixgpu-corbet-ch.git?allRefs=1";
-
-  outputs = { self, nixpkgs, nixhost, nixcpu, nixram, nixgpu, ... }: {
-    nixosConfigurations.example-host = nixpkgs.lib.nixosSystem {
+  outputs = { self, nixpkgs, nixhost, ... }: {
+    nixosConfigurations.host-a = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
         nixhost.nixosModules.default
 
-        # The domains that OWN this host's hardware facts. nixhost mirrors them read-only; it
-        # takes no flake input on any of them, so bring in only the ones you actually use --
-        # a mirror with no owner present resolves to null/{ }, and only becomes an error if
-        # something asks this module to check a claim against it.
-        nixcpu.nixosModules.default
-        nixram.nixosModules.default
-        nixgpu.nixosModules.default
-
+        # Import the owning repositories' modules here (nixcpu, nixram, nixgpu, ...), then state
+        # the hardware facts at their owners. nixhost mirrors them read-only.
         {
-          nixcpu = { arch = "x86_64"; cores = 16; threads = 32; };
-          nixram.hardware.totalMiB = 65536;
-          nixgpu.stableDevicePaths.devices.gpu0 = {
-            vendor = "amd"; pciId = "0x1002"; vramMiB = 16384;
-          };
-
           nixhost = {
-            name = "example-host";
+            name = "host-a";
             stance.backend = "nixos";
 
-            environments.cluster-node = {
+            environments.cluster = {
               kind = "k3s";
               resources = {
                 ram.limitMiB = 49152;
@@ -400,51 +133,190 @@ strength of the same reasoning but is not yet backed by a check — see
 }
 ```
 
-Reading a fact back out anywhere else in the same flake: `self.nixosConfigurations.example-host.
-config.nixhost.resources.ram.totalMiB` — no separate query language, just the ordinary module
-system every other fact in a NixOS configuration already goes through.
+A fact is read back through the ordinary module-system path, for example
+`self.nixosConfigurations.host-a.config.nixhost.resources.ram.totalMiB`.
 
-Full option reference lives in `modules/nixhost/`: `identity.nix` (`name`, `stance`),
-`resources.nix` (the level-1 mirrors), `environments.nix` (envelope types plus `environments`),
-`assertions.nix` (every build refusal), with the mirror probes and the consistency arithmetic
-in `probes.nix` / `budgets.nix`. The shipped `examples/host/` shows every one of those
-options set the way a real host sets them (facts at their owners, claims under `nixhost`).
+## Integration with sibling `nix*` repositories
 
-## Status
+- **Flake inputs:** `nixpkgs` (`nixos-unstable`) and `system-manager` (numtide, with
+  `system-manager.inputs.nixpkgs.follows = "nixpkgs"`). `system-manager` is used only so the
+  checks can evaluate the module under that backend.
+- **No input on a domain repository.** `nixcpu`, `nixram`, `nixgpu`, `nixnet`, `nixstorage` and
+  `nixaudio` are read at evaluation time as ordinary options, never as flake inputs. A host may
+  import `nixhost` while composing only some of those domains.
+- **Repositories that take `nixhost` as an input:** `nixarch`, `nixciri`, `nixdesktop`, `nixgpu`,
+  `nixlxc`, `nixmail`, `nixremote`, `nixrescue`, `nixscroll`, `nixstorage`, `nixvault`, `nixvm`.
+- **The substrate seam.** `nixhost` declares that an environment exists, its `kind`, and its
+  resource envelope. The repositories that build a second-level entity (k3s, VM, podman, LXC)
+  read their own slice of `nixhost.environments` and build the thing; they do not declare a
+  second resource envelope of their own.
 
-The module and its eight assertion groups are complete, exported for NixOS, system-manager, and
-(unverified, see above) nix-darwin, and covered by eval-time tests proving every assertion both
-fires on a genuinely broken input and stays silent on a genuinely correct one — including the
-two boundary cases that matter most: claims summing to EXACTLY a total (must pass) and a CPU
-claim that fits under `threads` but not `cores` (must still fail). See
-[`experiments/README.md`](experiments/README.md) for what's reasoned but not yet measured: real
-nix-darwin composition, whether a per-environment VRAM claim would add anything nixgpu's own
-live pressure-watcher doesn't already do better, the mirrors against the REAL domain modules
-rather than the option-shape stubs `checks/` supplies, whether a GPU claim naming a device the
-mirrored inventory doesn't contain should itself be an error, the cross-host graph resolved across
-two real hosts, and behavior at a host running more than a couple of environments at once.
+## Validation performed by the module
 
-## Roadmap
+`modules/nixhost/assertions.nix` contributes `config.warnings` and `config.assertions`.
 
-In dependency order — each item closes exactly one open question in
-[`experiments/README.md`](experiments/README.md), nothing here invents new scope:
+Build-refusing assertions:
 
-1. Prove `darwinModules.nixhost` against a real nix-darwin evaluation (experiment 001).
-2. Prove the mirrors against the REAL domain modules, not the `checks/domain-stubs.nix` shape.
-3. Decide the per-environment VRAM claim against nixgpu's live pressure-watcher behavior.
-4. Decide whether a GPU claim naming an unknown device is itself an error.
-5. Resolve the cross-host graph across two real hosts; re-measure at fleet scale.
+| Condition | What it rejects |
+|---|---|
+| `nixhost.name == ""` | An unset or empty namespace root. |
+| `nixhost.stance.class == ""` | An empty class; `null` is the way to say "not tracked". |
+| `nixhost.stance.role == ""` | An empty role; `null` is the way to say "not tracked". |
+| `microarchMismatch` | An x86_64 psABI string declared on a non-`x86_64` host, or an ARM-family string on a non-`aarch64` host. |
+| `ramCeilingUnresolved` | An environment declares `ram.limitMiB`, but `nixhost.resources.ram.totalMiB` did not resolve. |
+| `cpuCeilingUnresolved` | An environment declares `cpu.quotaCores`, but `nixhost.resources.cpu.cores` did not resolve. |
+| `archUnresolved` | `cpu.microarch` is set, but `cpu.arch` did not resolve. |
+| `overriddenMirrors != [ ]` | A `readOnly` level-1 resource is defined on the host; the message names the owner option to use instead. |
+| `ramViolations != [ ]` | The RAM claims of a node's children exceed that node's own RAM ceiling. |
+| `hardReserveViolations != [ ]` | The `hardReserveMiB` values of a node's children exceed that node's own RAM ceiling. |
+| `incoherentFloors != [ ]` | One environment's own RAM values contradict each other (`hardReserveMiB` above `limitMiB`, `reserveMiB` above `limitMiB`, or `hardReserveMiB` above `reserveMiB`). |
+| `cpuViolations != [ ]` | The `quotaCores` claims of a node's children exceed that node's CPU ceiling, measured in cores, never threads. |
+| GPU conflict (one assertion per device) | A device is claimed by more than one environment and at least one claim is `"exclusive"`. Claims are grouped across the whole environment tree, not one level. |
+
+Non-fatal `config.warnings` are emitted by `lib.probeFact` when a domain is composed but a mirrored
+leaf did not resolve (renamed, rejected by its own type, or required and left unset). The eight
+non-ceiling mirrors (`microarch`, `threads`, `coreTypes`, `scheduler`, `gpu`, `storage.disks`,
+`net`, `audio`) report this way unconditionally.
+
+The checks walk the environment tree. Each node is compared against its immediate parent, never
+against the host total, so a container inside a capped VM is checked against the VM's ceiling. A
+`null` `limitMiB` or `quotaCores` is excluded from a sum rather than treated as zero. GPU device
+names are host-scoped at every depth, so `host-a.gpu.gpu0` and a device passed into a nested
+environment refer to the same card.
+
+## `lib.assertHosts`: the cross-host half
+
+`lib.assertHosts` is a plain function over plain data, not a module. It checks facts that no
+per-host module can check, because the offending fact lives in another host's configuration.
+
+```nix
+assertHosts { hosts = { host-a = { ... }; host-b = { ... }; }; }
+# => { ok; violations; message; }
+```
+
+The expected tree, with every field optional:
+
+```nix
+hosts.<slug>.resources = {
+  storage.disks.<name> = { device = "/dev/disk/by-id/..."; };
+  net.<name> = { lan = "..."; overlay = "..."; };
+};
+```
+
+| Check | What it detects |
+|---|---|
+| `disk-claimed-once` | Two hosts claim the same disk `device` path. |
+| `lan-address-unique` | Two hosts claim the same `lan` address. |
+| `overlay-address-unique` | Two hosts claim the same `overlay` address. |
+
+A host that declares only a slug produces no violations. Duplicate claims by the same slug are
+counted once, so an intra-host duplicate is not reported as a cross-host collision.
+
+## `lib.probeFact` and `lib.collectProbes`: the cross-namespace half
+
+A defensive `config.<domain>.<path> or <fallback>` read cannot distinguish three states: the
+domain is not composed, the domain is composed but the fact is legitimately absent or empty, and
+the domain is composed but the leaf was renamed or rejected. `lib.probeFact` distinguishes them.
+
+```nix
+probeFact {
+  config = config;
+  namespace = "nixram";          # presence is tested on the first segment only
+  path = [ "hardware" "totalMiB" ];  # or "hardware.totalMiB"
+  fallback = null;
+  mode = "warn";                 # "warn" (default) or "assert"
+}
+# => { state; value; optionPath; warnings; assertions; }
+```
+
+`state` is `"absent"` (namespace not composed), `"resolved"`, or `"unresolved"` (composed, but the
+leaf did not resolve). `warnings` is non-empty only for `"unresolved"` in `"warn"` mode;
+`assertions` is non-empty only for `"unresolved"` in `"assert"` mode. `"absent"` and `"resolved"`
+are silent in both modes. The function forces the namespace only when its first segment exists.
+
+`lib.collectProbes` folds a list of probe results into the pair of lists `config.warnings` and
+`config.assertions` expect:
+
+```nix
+{ warnings, assertions } = collectProbes [ probeA probeB probeC ];
+```
+
+Both functions are exported from `lib/facts.nix` and are independent of NixOS.
+
+## Checks and tests
+
+The flake exposes one check per supported system, `checks.<system>.eval-tests`, built by
+`checks/default.nix`. It composes `modules/nixhost.nix` with small fixtures through a real NixOS
+evaluation (and a system-manager evaluation for parity), and fails the derivation if any test
+result is not `ok`. Each assertion test is written in both directions: it must fire on a violated
+input and stay silent on a satisfied one.
+
+| File | What it verifies |
+|---|---|
+| `checks/helpers.nix` | Shared evaluation harness and base fact fragments. Not a test file. |
+| `checks/identity.nix` | `nixhost.name` and empty `stance.class` / `stance.role` guards. |
+| `checks/floors.nix` | `hardReserveMiB` strict sums, `reserveMiB` over-subscription, and per-environment floor coherence. |
+| `checks/native.nix` | A `kind = "native"` environment counts in sums and GPU conflicts. |
+| `checks/nesting.nix` | The recursive walk; each node is checked against its immediate parent. |
+| `checks/microarch.nix` | `microarch` against `arch`, both directions, silent when matching, `null`, or unclassified. |
+| `checks/ram.nix` | RAM claims against `resources.ram.totalMiB`, including exact-fit acceptance. |
+| `checks/cpu.nix` | CPU quotas against `resources.cpu.cores`, never `threads`. |
+| `checks/gpu.nix` | `exclusive` / `shared` GPU conflicts, flattened across depths. |
+| `checks/mirrors.nix` | Every level-1 field equals the domain fact it mirrors; setting one directly fails. |
+| `checks/ceilings.nix` | An environment claim with an unresolved ceiling fails loudly rather than passing vacuously. |
+| `checks/backend-parity.nix` | The same input produces the same result under NixOS and system-manager. |
+| `checks/example.nix` | `examples/host/configuration.nix` evaluates cleanly. |
+| `checks/fact-wiring.nix` | `lib.probeFact` through the real module, using renamed option decoys. |
+| `checks/hosts.nix` | `lib.assertHosts` over plain data, both directions. |
+| `checks/facts.nix` | `lib.probeFact` and `lib.collectProbes` at the function level, over plain data. |
+| `checks/facts-integration.nix` | `lib.probeFact` against a real NixOS evaluation with stand-in fixtures. |
+| `checks/domain-stubs.nix` | The option shapes the mirrors read. A fixture, not a test file. |
+
+Run the suite with:
+
+```sh
+nix flake check
+```
+
+or, for one system:
+
+```sh
+nix build .#checks.x86_64-linux.eval-tests
+```
+
+CI selects its checks through `.ci/ccid.toml` and runs them with the pinned ccid runner via
+`.ci/run-cached.sh`; the `verify` job in `.forgejo/workflows/ci.yml` currently selects `native` and
+`list`, and `eval` (which evaluates every declared system without building) is defined in
+`.ci/ccid.toml` for selection.
+
+## Examples
+
+`examples/host/configuration.nix` is a complete, fictional host that states its hardware facts at
+their owners and contributes three environments from separate files
+(`env-desktop.nix`, `env-cluster.nix`, `env-native.nix`). It is evaluated by the
+`example/modules-evaluate` check. It uses documentation-range addresses (`192.0.2.0/24`) and an
+invented, non-secret example host.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `flake.nix` | Flake entry point. Module outputs (one file, all backends): `nixosModules.nixhost` / `nixosModules.default`, `systemManagerModules.nixhost` / `systemManagerModules.default`, `homeManagerModules.nixhost` / `homeManagerModules.default`, `darwinModules.nixhost` / `darwinModules.default`. Plain-function outputs: `lib.assertHosts` (cross-host), `lib.probeFact` / `lib.collectProbes` (cross-namespace). Eval outputs: `checks` (eval-time tests, one file per property), `formatter` (`nixfmt-rfc-style`). |
-| `modules/nixhost.nix` | Front door: imports `modules/nixhost/` — `identity.nix` (`name`, `stance`), `resources.nix` (the level-1 mirrors), `environments.nix` (envelope types plus `environments`), `assertions.nix` (the eight assertion groups), with shared probes/arithmetic in `probes.nix` / `budgets.nix`. Every `resources` field is a read-only mirror of the domain that owns it, read through `lib.probeFact`. |
-| `lib/hosts.nix`, `lib/facts.nix` | The two plain-function `lib` outputs: `assertHosts` (cross-host) and `probeFact`/`collectProbes` (cross-namespace). Neither is a module, and neither is specific to this repo's own use of it — see their own sections above. |
-| `examples/host/configuration.nix` | A complete, self-contained, entirely fictional host — the shape `checks/`'s `example/modules-evaluate` test proves evaluates cleanly on its own. |
-| `checks/` | Eval-time tests: every assertion proven in both directions, plus NixOS/system-manager backend parity — one file per property (`identity`, `floors`, `native`, `nesting`, `microarch`, `ram`, `cpu`, `gpu`, `mirrors`, `ceilings`, `backend-parity`, `example`, `fact-wiring`), shared harness in `helpers.nix`, index in `default.nix`. `checks/domain-stubs.nix` supplies the mirrored domains' option SHAPE, so the mirrors can be tested without this repo taking a flake input on five other repos. `checks/facts.nix`/`checks/facts-integration.nix` prove `lib.probeFact` itself; the `fact-wiring/*` group in `checks/fact-wiring.nix` proves it composed through this module's own real mirrors. |
-| `experiments/`, `studies/` | Open questions this repo's own reasoning hasn't yet measured, and the (currently empty) record of the ones that have been. |
+| `flake.nix` | Module, `lib`, `checks` and `formatter` outputs. |
+| `modules/nixhost.nix` | Front door; imports `modules/nixhost/`. |
+| `modules/nixhost/identity.nix` | `nixhost.name` and `nixhost.stance`. |
+| `modules/nixhost/resources.nix` | The read-only level-1 mirrors. |
+| `modules/nixhost/environments.nix` | Environment envelope types and `nixhost.environments`. |
+| `modules/nixhost/assertions.nix` | The build refusals and warnings. |
+| `modules/nixhost/probes.nix` | One `lib.probeFact` call per mirrored fact. |
+| `modules/nixhost/budgets.nix` | The tree walk and consistency arithmetic. |
+| `lib/facts.nix` | `probeFact` and `collectProbes`. |
+| `lib/hosts.nix` | `assertHosts`. |
+| `checks/` | The `eval-tests` check and its per-property files. |
+| `examples/host/` | The fictional host evaluated by `checks/example.nix`. |
+| `studies/eval-cost/` | Measurement of plain-data versus evaluated-config reads. |
+| `experiments/` | Open questions recorded as an experiment ledger. |
+| `studies/` | Written-up findings; currently no closed study. |
+| `.ci/`, `.forgejo/` | CI check selection and the workflow that runs it. |
 
 ## Licence
 
