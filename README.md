@@ -270,7 +270,7 @@ and are imported separately by a host that wants them.
 |---|---|---|
 | `nixosModules.timeZone` / `systemManagerModules.timeZone` | `nixhost.timeZone` | IANA time zone applied on the host; `null` leaves civil time unmanaged. |
 | `nixosModules.hostname` / `systemManagerModules.hostname` | `nixhost.hostname` | Hostname applied on the host; `null` leaves it unmanaged. |
-| `nixosModules.sshClientCiphers` / `systemManagerModules.sshClientCiphers` | `nixhost.ssh.clientCiphers` | SSH client ciphers rendered on the host; empty leaves them unmanaged. |
+| `nixosModules.sshClientCiphers` / `systemManagerModules.sshClientCiphers` | `nixhost.ssh.clientCiphers` (system-manager also `nixhost.ssh.dropInName`, default `00-nixhost-ciphers.conf`) | SSH client ciphers rendered on the host; empty leaves them unmanaged. |
 | `nixosModules.nixpkgsLabel` | `nixhost.nixpkgsLabel.lockFile` | Derives `system.nixos.versionSuffix` deterministically from the consumer `flake.lock` via `lib.nixpkgsVersionSuffix`; inert when `null`. |
 | `nixosModules.logindFollowsBus` | `nixhost.logindFollowsBus.enable` | Binds `systemd-logind` lifecycle to `dbus`/`dbus-broker` via `partOf`/`after` so logind restarts with the system bus. |
 
