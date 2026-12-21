@@ -21,6 +21,7 @@
 #   `hosts.nix`         `lib/hosts.nix` cross-host checks (plain data, no eval)
 #   `facts.nix`         `lib/facts.nix` at the function level (plain data, no eval)
 #   `facts-integration.nix` `lib.probeFact` against a real NixOS eval of stand-in fixtures
+#   `nix-parallelism.nix` `lib/nix-parallelism.nix` boundary values and invalid-input refusals
 #   `domain-stubs.nix`  the mirrored domains' option SHAPE (no behaviour, no assertions)
 #
 # Every assertion test proves BOTH directions -- fires when violated, silent when satisfied --
@@ -35,6 +36,7 @@
   assertHosts,
   probeFact,
   collectProbes,
+  nixParallelism,
 }:
 
 let
@@ -85,6 +87,8 @@ let
       ;
   };
 
+  nixParallelismResults = import ./nix-parallelism.nix { inherit lib nixParallelism; };
+
   results =
     identity.results
     ++ floors.results
@@ -101,6 +105,7 @@ let
     ++ hostsResults
     ++ factsResults
     ++ factsIntegrationResults
+    ++ nixParallelismResults
     ++ factWiring.results;
 
   failed = builtins.filter (r: !r.ok) results;

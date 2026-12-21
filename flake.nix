@@ -69,6 +69,8 @@
         # nothing when the namespace was never composed (`checks/facts.nix` proves this against a
         # namespace whose own value would throw if forced at all).
         inherit (import ./lib/facts.nix { inherit lib; }) probeFact collectProbes;
+
+        nixParallelism = import ./lib/nix-parallelism.nix;
       };
 
       checks = forAllSystems (
@@ -81,6 +83,7 @@
           assertHosts = self.lib.assertHosts;
           probeFact = self.lib.probeFact;
           collectProbes = self.lib.collectProbes;
+          nixParallelism = self.lib.nixParallelism;
         }
       );
 
