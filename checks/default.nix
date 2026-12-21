@@ -22,6 +22,7 @@
 #   `facts.nix`         `lib/facts.nix` at the function level (plain data, no eval)
 #   `facts-integration.nix` `lib.probeFact` against a real NixOS eval of stand-in fixtures
 #   `nix-parallelism.nix` `lib/nix-parallelism.nix` boundary values and invalid-input refusals
+#   `system-basics.nix` the host-basics sibling modules (timeZone/hostname/sshClientCiphers)
 #   `domain-stubs.nix`  the mirrored domains' option SHAPE (no behaviour, no assertions)
 #
 # Every assertion test proves BOTH directions -- fires when violated, silent when satisfied --
@@ -37,6 +38,7 @@
   probeFact,
   collectProbes,
   nixParallelism,
+  systemBasicsModules,
 }:
 
 let
@@ -89,6 +91,19 @@ let
 
   nixParallelismResults = import ./nix-parallelism.nix { inherit lib nixParallelism; };
 
+  systemBasicsResults =
+    (import ./system-basics.nix {
+      inherit
+        pkgs
+        lib
+        nixpkgs
+        system
+        nixhostModule
+        systemManagerLib
+        systemBasicsModules
+        ;
+    }).results;
+
   results =
     identity.results
     ++ floors.results
@@ -106,6 +121,7 @@ let
     ++ factsResults
     ++ factsIntegrationResults
     ++ nixParallelismResults
+    ++ systemBasicsResults
     ++ factWiring.results;
 
   failed = builtins.filter (r: !r.ok) results;

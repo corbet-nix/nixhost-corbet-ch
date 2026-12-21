@@ -35,6 +35,13 @@
       nixosModules.default = self.nixosModules.nixhost;
       systemManagerModules.nixhost = ./modules/nixhost.nix;
       systemManagerModules.default = self.systemManagerModules.nixhost;
+      # Host-basics sibling modules, exported separately so a host opts in per knob.
+      nixosModules.timeZone = ./modules/time-zone-nixos.nix;
+      nixosModules.hostname = ./modules/hostname-nixos.nix;
+      nixosModules.sshClientCiphers = ./modules/ssh-client-ciphers-nixos.nix;
+      systemManagerModules.timeZone = ./modules/time-zone-sm.nix;
+      systemManagerModules.hostname = ./modules/hostname-sm.nix;
+      systemManagerModules.sshClientCiphers = ./modules/ssh-client-ciphers-sm.nix;
       # The module is pure typed data and assertions, so user-session
       # translators may compose the same host/environment facts without a
       # backend adapter or any runtime effect.
@@ -84,6 +91,18 @@
           probeFact = self.lib.probeFact;
           collectProbes = self.lib.collectProbes;
           nixParallelism = self.lib.nixParallelism;
+          systemBasicsModules = {
+            nixos = {
+              timeZone = self.nixosModules.timeZone;
+              hostname = self.nixosModules.hostname;
+              sshClientCiphers = self.nixosModules.sshClientCiphers;
+            };
+            sm = {
+              timeZone = self.systemManagerModules.timeZone;
+              hostname = self.systemManagerModules.hostname;
+              sshClientCiphers = self.systemManagerModules.sshClientCiphers;
+            };
+          };
         }
       );
 
