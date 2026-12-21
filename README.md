@@ -35,6 +35,10 @@ The real option paths are under `nixhost.*` and are listed in the tables below.
 | `darwinModules.nixhost`, `darwinModules.default` | The same file, offered for nix-darwin. No nix-darwin input or check is present in this repository. |
 | `lib.assertHosts` | Cross-host checks over plain data; see below. |
 | `lib.probeFact`, `lib.collectProbes` | Cross-namespace fact probing; see below. |
+| `lib.nixParallelism` | Build/evaluation parallelism settings from a thread count; see below. |
+| `lib.civilDate`, `lib.nixpkgsVersionSuffix` | Deterministic nixpkgs version suffix from `flake.lock` metadata; see below. |
+| `nixosModules.timeZone`, `nixosModules.hostname`, `nixosModules.sshClientCiphers`, `nixosModules.nixpkgsLabel`, `nixosModules.logindFollowsBus` | Opt-in NixOS host-basics sibling modules; see below. |
+| `systemManagerModules.timeZone`, `systemManagerModules.hostname`, `systemManagerModules.sshClientCiphers` | Opt-in system-manager host-basics sibling modules; see below. |
 | `checks.<system>.eval-tests` | The evaluation-time test suite, for `x86_64-linux` and `aarch64-linux`. |
 | `formatter.<system>` | `nixfmt-rfc-style`. |
 
@@ -243,6 +247,33 @@ are silent in both modes. The function forces the namespace only when its first 
 
 Both functions are exported from `lib/facts.nix` and are independent of NixOS.
 
+## `lib.nixParallelism`
+
+`lib.nixParallelism { threads; }` (`lib/nix-parallelism.nix`) is a pure function returning
+Nix build/evaluation parallelism settings and jobserver token budgets for a hardware thread
+count. It asserts `threads` is a positive integer.
+
+## `lib.civilDate` and `lib.nixpkgsVersionSuffix`
+
+`lib/nixpkgs-label.nix` exports two pure helpers. `lib.civilDate secs` converts a Unix
+timestamp (seconds >= 0) to a `"YYYYMMDD"` UTC date using Howard Hinnant's civil-from-days
+algorithm. `lib.nixpkgsVersionSuffix { lock; rev; }` looks up the `nixpkgs` node matching
+`rev` in a parsed `flake.lock` and returns `".YYYYMMDD.<rev-prefix>"` from its
+`lastModified`, or `null` when no matching node, no `lastModified`, or `rev = null`.
+
+## Opt-in sibling host-basics modules
+
+`modules/nixhost.nix` remains pure data. The sibling modules below are opt-in per backend
+and are imported separately by a host that wants them.
+
+| Module | Option | Effect |
+|---|---|---|
+| `nixosModules.timeZone` / `systemManagerModules.timeZone` | `nixhost.timeZone` | IANA time zone applied on the host; `null` leaves civil time unmanaged. |
+| `nixosModules.hostname` / `systemManagerModules.hostname` | `nixhost.hostname` | Hostname applied on the host; `null` leaves it unmanaged. |
+| `nixosModules.sshClientCiphers` / `systemManagerModules.sshClientCiphers` | `nixhost.ssh.clientCiphers` | SSH client ciphers rendered on the host; empty leaves them unmanaged. |
+| `nixosModules.nixpkgsLabel` | `nixhost.nixpkgsLabel.lockFile` | Derives `system.nixos.versionSuffix` deterministically from the consumer `flake.lock` via `lib.nixpkgsVersionSuffix`; inert when `null`. |
+| `nixosModules.logindFollowsBus` | `nixhost.logindFollowsBus.enable` | Binds `systemd-logind` lifecycle to `dbus`/`dbus-broker` via `partOf`/`after` so logind restarts with the system bus. |
+
 ## Checks and tests
 
 The flake exposes one check per supported system, `checks.<system>.eval-tests`, built by
@@ -270,6 +301,10 @@ input and stay silent on a satisfied one.
 | `checks/hosts.nix` | `lib.assertHosts` over plain data, both directions. |
 | `checks/facts.nix` | `lib.probeFact` and `lib.collectProbes` at the function level, over plain data. |
 | `checks/facts-integration.nix` | `lib.probeFact` against a real NixOS evaluation with stand-in fixtures. |
+| `checks/nix-parallelism.nix` | `lib.nixParallelism` boundary values and invalid-input refusals. |
+| `checks/system-basics.nix` | The `timeZone`/`hostname`/`sshClientCiphers` sibling modules on both backends, both directions. |
+| `checks/nixos-helpers.nix` | `lib.civilDate`, `lib.nixpkgsVersionSuffix`, `nixpkgsLabel`, and `logindFollowsBus`, both directions. |
+| `checks/fixtures/nixpkgs-label-lock.json` | Synthetic lock fixture for the label checks. |
 | `checks/domain-stubs.nix` | The option shapes the mirrors read. A fixture, not a test file. |
 
 Run the suite with:
@@ -311,6 +346,13 @@ invented, non-secret example host.
 | `modules/nixhost/budgets.nix` | The tree walk and consistency arithmetic. |
 | `lib/facts.nix` | `probeFact` and `collectProbes`. |
 | `lib/hosts.nix` | `assertHosts`. |
+| `lib/nix-parallelism.nix` | `nixParallelism`. |
+| `lib/nixpkgs-label.nix` | `civilDate` and `nixpkgsVersionSuffix`. |
+| `modules/time-zone-nixos.nix`, `modules/time-zone-sm.nix` | `timeZone` sibling module (NixOS / system-manager). |
+| `modules/hostname-nixos.nix`, `modules/hostname-sm.nix` | `hostname` sibling module (NixOS / system-manager). |
+| `modules/ssh-client-ciphers-nixos.nix`, `modules/ssh-client-ciphers-sm.nix` | `sshClientCiphers` sibling module (NixOS / system-manager). |
+| `modules/nixpkgs-label-nixos.nix` | `nixpkgsLabel` NixOS module. |
+| `modules/logind-follows-bus-nixos.nix` | `logindFollowsBus` NixOS module. |
 | `checks/` | The `eval-tests` check and its per-property files. |
 | `examples/host/` | The fictional host evaluated by `checks/example.nix`. |
 | `studies/eval-cost/` | Measurement of plain-data versus evaluated-config reads. |

@@ -1,0 +1,21 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1767225600,
+        "repo": "nixpkgs",
+        "rev": "0123456789abcdef0123456789abcdef01234567",
+        "type": "github"
+      }
+    },
+    "other": {
+      "locked": {
+        "lastModified": 1709164800,
+        "repo": "other-repo",
+        "rev": "fedcba9876543210fedcba9876543210fedcba98",
+        "type": "github"
+      }
+    }
+  },
+  "version": 7
+}

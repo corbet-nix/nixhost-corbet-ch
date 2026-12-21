@@ -39,6 +39,8 @@
       nixosModules.timeZone = ./modules/time-zone-nixos.nix;
       nixosModules.hostname = ./modules/hostname-nixos.nix;
       nixosModules.sshClientCiphers = ./modules/ssh-client-ciphers-nixos.nix;
+      nixosModules.nixpkgsLabel = ./modules/nixpkgs-label-nixos.nix;
+      nixosModules.logindFollowsBus = ./modules/logind-follows-bus-nixos.nix;
       systemManagerModules.timeZone = ./modules/time-zone-sm.nix;
       systemManagerModules.hostname = ./modules/hostname-sm.nix;
       systemManagerModules.sshClientCiphers = ./modules/ssh-client-ciphers-sm.nix;
@@ -78,6 +80,8 @@
         inherit (import ./lib/facts.nix { inherit lib; }) probeFact collectProbes;
 
         nixParallelism = import ./lib/nix-parallelism.nix;
+
+        inherit (import ./lib/nixpkgs-label.nix { inherit lib; }) civilDate nixpkgsVersionSuffix;
       };
 
       checks = forAllSystems (
@@ -91,6 +95,12 @@
           probeFact = self.lib.probeFact;
           collectProbes = self.lib.collectProbes;
           nixParallelism = self.lib.nixParallelism;
+          civilDate = self.lib.civilDate;
+          nixpkgsVersionSuffix = self.lib.nixpkgsVersionSuffix;
+          nixosHelperModules = {
+            nixpkgsLabel = self.nixosModules.nixpkgsLabel;
+            logindFollowsBus = self.nixosModules.logindFollowsBus;
+          };
           systemBasicsModules = {
             nixos = {
               timeZone = self.nixosModules.timeZone;
