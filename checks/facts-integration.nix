@@ -97,7 +97,7 @@ let
   cfgAbsentWithBrokenSibling = evalNixosWith [ brokenSiblingModule ];
 
   toplevelActuallyFails =
-    !(builtins.tryEval (builtins.seq cfgAbsentWithBrokenSibling.system.build.toplevel true)).success;
+    !(builtins.tryEval (builtins.seq cfgAbsentWithBrokenSibling.system.build.toplevel.drvPath true)).success;
 
   absentProbeDespiteBrokenSibling = probeFact {
     config = cfgAbsentWithBrokenSibling;

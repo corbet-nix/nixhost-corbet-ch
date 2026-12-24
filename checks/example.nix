@@ -38,7 +38,7 @@ rec {
 
   results = [
     (check "example/modules-evaluate"
-      (builtins.tryEval (builtins.seq exampleHost.config.system.build.toplevel true)).success
+      (builtins.tryEval (builtins.seq exampleHost.config.system.build.toplevel.drvPath true)).success
       "the shipped generic example (examples/host) failed to evaluate -- it is meant to be internally consistent by construction"
     )
   ];

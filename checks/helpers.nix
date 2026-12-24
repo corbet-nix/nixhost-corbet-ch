@@ -68,7 +68,7 @@ let
   # option (no `default`, e.g. `nixhost.name`, or a domain's own `nixcpu.cores`) actually error,
   # since nothing else would force it. `seq` reaches the wrapping throw without deep-forcing the
   # whole system closure.
-  buildFails = config: !(builtins.tryEval (builtins.seq config.system.build.toplevel true)).success;
+  buildFails = config: !(builtins.tryEval (builtins.seq config.system.build.toplevel.drvPath true)).success;
 
   nixosBuildFails = extraConfig: buildFails (evalNixos extraConfig);
   nixosBuildFailsBare = extraConfig: buildFails (evalNixosBare extraConfig);
